@@ -17,6 +17,7 @@ import { A, find } from './account.js';
 import { cleanMap, mapMode, cleanRules, useRules, BEASTS } from './maps.js';
 import { makeEditor } from './editor.js';
 import { initCreator } from './creator.js';
+import { menuPicture } from './look.js';
 import { MOVES, EMOTES } from './chars.js';
 const { N } = net;
 import { Sprites, Debris, KIND } from './sprites.js';
@@ -43,11 +44,11 @@ const NAMES = ['Sardor', 'Jasur', 'Kamola', 'Bekzod', 'Nodira', 'Temur', 'Aziz',
 const zs = () => S.md.zones, zNow = () => zs()[Math.min(Z.i, zs().length - 1)], still = () => !zs(); // still: a mode whose circle never moves
 
 function playNow() {
-  if (!ready || S.scene !== 'lobby') return; const mode = N.party ? N.party.mode : S.lobbyMode || 'br'; const map = mode === 'map' ? S.map : null; if (mode === 'map' && !map) return ui.show('maps'); if (!N.party) return begin({ mode, map });
+  if (!ready || S.scene !== 'lobby') return; const mode = N.party ? N.party.mode : S.lobbyMode || 'br'; const map = mode === 'map' ? S.map : null; if (mode === 'map' && !map) return ui.show('maps'); if (!N.party) { net.unqueue(); return begin({ mode, map }); }
   if (!net.isLead()) return ui.note('O‘yinni guruh boshlig‘i boshlaydi', [], 3);
   if (mode === 'duel' && N.party.m.length !== 2) return ui.note('1v1 uchun guruhda aynan ikki kishi bo‘lishi kerak', [], 4);
   const busy = N.party.m.find((m) => m.pid !== P.code && (!net.online(m.pid) || N.links.get(m.pid).st === 'match')); if (busy) return ui.note(`${busy.nick} hali tayyor emas`, [], 3);
-  const o = { mode, map, rules: A.rules, seed: 1 + (Math.random() * 2e9 | 0), bots: modeOf(mode).bots ?? (+params.get('bots') || tune.bots), players: N.party.m.map((m) => (m.pid === P.code ? net.me() : m)).map((m) => ({ pid: m.pid, nick: m.nick, el: m.el })), hostPid: P.code }; net.go(o); begin({ ...o, host: true });
+  const o = { mode, map, ffa: !!N.party.pub, rules: A.rules, seed: 1 + (Math.random() * 2e9 | 0), bots: modeOf(mode).bots ?? (+params.get('bots') || tune.bots), players: N.party.m.map((m) => (m.pid === P.code ? net.me() : m)).map((m) => ({ pid: m.pid, nick: m.nick, el: m.el })), hostPid: P.code }; net.go(o); begin({ ...o, host: true });
 }
 // ------------------------------------------------------------------ state ----------------------------
 const S = { md: MODES[0], scene: 'loading', t: 0, matchT: 0, alive: 0, kills: 0, place: 0, over: false, overT: 0, won: false, shake: 0, ads: false, hitT: 0, bannerT: 0, toastT: 0, vig: 0, bigMap: false, sprintOn: false, pick: 'fire' };
@@ -95,7 +96,7 @@ function clearMatch() {
   walls.forEach((w) => scene.remove(w.mesh)); walls = []; dyn.length = 0;
   pillars.forEach((p) => scene.remove(p.mesh)); pillars = [];
   loot.forEach((l) => scene.remove(l.mesh)); loot = [];
-  FX.clear(); glowP.clear(); solidP.clear(); SP.clear(); if (debris) debris.clear(); $('feed').innerHTML = ''; S.spec = null; $('nums').innerHTML = '';
+  FX.clear(); glowP.clear(); solidP.clear(); SP.clear(); if (debris) debris.clear(); $('feed').innerHTML = ''; $('kcard').classList.remove('show'); S.row = 0; S.rowT = -99; S.spec = null; $('nums').innerHTML = '';
 }
 const LOOTK = { heal: { c: 0x7dff9a, label: '+45 salomatlik' }, armor: { c: 0xffffff, label: '+50 zirh' }, core: { c: 0xd6b0ff, label: '+30 tajriba va to‘liq quvvat' } };
 let propMat = null;
@@ -122,12 +123,12 @@ function startMatch(o = {}) {
   const players = o.players || [{ pid: P.code, nick: P.nick, el: S.pick }], skip = !!o.skip, duel = o.mode === 'duel';
   setSeed(o.seed || +params.get('seed') || (params.has('manual') ? 7 : (Date.now() & 0x7fffffff)));
   clearMatch(); uid = 0; lootId = 0; world.setWeather(params.get('weather') || 'clear', true); if (md.map || (!duel && !field)) spawnLoot();
-  Object.assign(S, { mode: md.id, net: players.length > 1, host: o.host !== false, matchT: 0, kills: 0, place: 0, over: false, won: false, overT: 0, shake: 0, vig: 0, freeze: 0, spec: null, specT: 0, saved: false, vic: false, seed: o.seed || 1, mark: null, hostPid: o.hostPid || P.code });
+  Object.assign(S, { mode: md.id, ffa: !!o.ffa, hard: !!(o.ffa || o.hard), net: players.length > 1, host: o.host !== false, matchT: 0, kills: 0, place: 0, over: false, won: false, overT: 0, shake: 0, vig: 0, freeze: 0, spec: null, specT: 0, saved: false, vic: false, seed: o.seed || 1, mark: null, hostPid: o.hostPid || P.code });
   Z.x = Z.z = Z.sx = Z.sz = 0; Z.r = Z.sr = md.start || 620; Z.i = 0; Z.t = 0; Z.state = 'wait';
   if (md.id === 'fast' && !md.map) { const q = SITES[1 + (rng() * (SITES.length - 1) | 0)]; Z.x = Z.sx = q.x * 0.9; Z.z = Z.sz = q.z * 0.9; } if (field && md.map) Object.assign(Z, { tx: 0, tz: 0, r: md.map.zone, sr: md.map.zone, tr: md.map.zone }); else if (field) setField(md.id === 'team' ? 88 : 95); else if (!duel) nextZoneTarget();
   players.forEach((p, i) => {
-    const mine = p.pid === P.code, u = newUnit(p.nick || 'Siz', p.el, mine, true); u.pid = p.pid; u.remote = !mine; u.team = field || (!duel && players.length > 1) ? 1 : 0; u.slot = i; units.push(u); if (mine) me = u;
-    u.state = duel || field ? 'ground' : 'drop'; u.x = -40 + (i % 2) * 6 * (i > 1 ? -1 : 1); u.z = 150 + (i > 1 ? 6 : 0); u.y = md.world === 'big' ? 620 : 430; u.yaw = u.face = Math.PI; if (md.id === 'fast') { u.x += Z.x + 40; u.z += Z.z - 150; u.y = 260; } if (!duel && !field) u.comet = cometFor(u);
+    const mine = p.pid === P.code, u = newUnit(p.nick || 'Siz', p.el, mine, true); u.pid = p.pid; u.remote = !mine; u.team = field ? (o.ffa && md.id === 'team' ? 1 + i % 2 : 1) : !duel && !o.ffa && players.length > 1 ? 1 : 0; u.slot = i; units.push(u); if (mine) me = u;
+    u.state = duel || field ? 'ground' : 'drop'; u.x = -40 + (i % 2) * 6 * (i > 1 ? -1 : 1); u.z = 150 + (i > 1 ? 6 : 0); u.y = md.world === 'big' ? 620 : 430; u.yaw = u.face = Math.PI; if (md.id === 'fast') { u.x += Z.x + 40; u.z += Z.z - 150; u.y = 260; } if (o.ffa) u.x += (i >> 1) * 9 * (i & 1 ? 1 : -1); if (!duel && !field) u.comet = cometFor(u);
   });
   C.yaw = Math.PI; C.pitch = -0.45;
   if (duel) {
@@ -140,7 +141,7 @@ function startMatch(o = {}) {
     const nm = names.splice((rng() * names.length) | 0, 1)[0] || 'Bot ' + i, u = newUnit(nm, EL[i % 4], false); u.remote = S.net && !S.host;
     const [tx, tz] = landSpot(); u.ai.tx = tx; u.ai.tz = tz; u.state = 'drop'; u.x = tx + rr(-90, 90); u.z = tz + rr(-90, 90); u.y = rr(330, 520); u.armor = rng() < 0.3 ? 30 : 0; u.comet = cometFor(u); units.push(u); if (md.id === 'fast') u.y = rr(200, 300);
   }
-  if (md.lvl) units.forEach((u) => { u.lvl = md.lvl; u.hp = LV.hp(u); });
+  if (md.lvl || S.hard) units.forEach((u) => { u.lvl = (md.lvl || 1) + hardUp(u); u.hp = LV.hp(u); if (hardUp(u)) u.armor = 45; });
   if (skip) { units.forEach((u) => { const [x, z] = u.human ? [30 + (u.slot || 0) * 2, 45] : [u.ai.tx, u.ai.tz]; u.x = x; u.z = z; u.y = floorAt(x, z); land(u, true); }); C.yaw = Math.PI; C.pitch = -0.1; }
   if (S.host) { spawnMonsters(); mapBeasts(); } S.alive = units.length; setScene('play'); banner(me.state === 'drop' ? 'UNSUR KOMETASI' : 'JANG BOSHLANDI', me.state === 'drop' ? "WASD — yo'nalish · Shift — sho'ng'ish · M — xarita" : '', 3.5); ev('start', { mode: md.id });
 }
@@ -163,12 +164,13 @@ function rise(u, x, z) {
   u.hp = LV.hp(u); u.face = u.yaw = Math.atan2(Z.x - x, Z.z - z); u.ch.root.rotation.y = u.face; u.ch.mv = null; u.ch.setEl(u.el); u.ai.foe = null; u.ai.tx = Z.x; u.ai.tz = Z.z; if (back) { S.alive++; FX.pillar(x, z, ELCOL[u.el], 12, 1.2, 0.8, y); FX.ring(x, z, 0.5, 4, ELCOL[u.el], 0.6, y + 0.2); }
   if (u.isPlayer) { C.yaw = u.face; C.pitch = -0.08; S.spec = null; S.specT = 0; }
 }
+const hardUp = (u) => (S.hard && !u.human ? 2 : 0); // in online matches the computer fighters start two levels higher
 function startField() {
   const md = S.md; Object.assign(F, { sc: [0, 0], n: 0, phase: 'rest', t: 0, left: 0 }); if (md.id === 'team') { const names = NAMES.slice(); for (const team of [1, 2]) while (units.filter((u) => u.team === team).length < md.size) { const u = newUnit(names.splice((rng() * names.length) | 0, 1)[0], EL[(rng() * 4) | 0], false); u.team = team; u.remote = S.net && !S.host; units.push(u); } }
   if (md.id === 'free') { const names = NAMES.slice(); for (let i = 0; i < md.bots; i++) { const u = newUnit(names.splice((rng() * names.length) | 0, 1)[0], EL[i % 4], false); u.remote = S.net && !S.host; units.push(u); } }
-  for (const u of units) { u.lvl = md.lvl; const [x, z] = fieldSpot(u, 3); rise(u, x, z); } S.alive = units.length;
+  for (const u of units) { u.lvl = md.lvl + hardUp(u); const [x, z] = fieldSpot(u, 3); rise(u, x, z); } S.alive = units.length;
   if (S.host) mapBeasts(); if (md.id === 'team' && !(md.map && loot.length)) for (let i = 0; i < 9; i++) { const a = rng() * 6.28, d = Math.sqrt(rng()) * Z.r * 0.7; placeLoot(Z.x + Math.cos(a) * d, Z.z + Math.sin(a) * d, ['heal', 'armor', 'core'][i % 3]); }
-  setScene('play'); banner(md.name.toUpperCase(), md.id === 'team' ? `Siz KO‘KLAR jamoasidasiz. ${md.goal} ochkogacha` : md.id === 'free' ? 'Erkin sayr. Yiqilsangiz 4 soniyada qaytasiz' : 'Birinchi to‘lqin 8 soniyadan keyin', 3.5); ev('start', { mode: md.id });
+  setScene('play'); banner(md.name.toUpperCase(), md.id === 'team' ? `Siz ${me.team === 2 ? 'QIZILLAR' : 'KO‘KLAR'} jamoasidasiz. ${md.goal} ochkogacha` : md.id === 'free' ? 'Erkin sayr. Yiqilsangiz 4 soniyada qaytasiz' : 'Birinchi to‘lqin 8 soniyadan keyin', 3.5); ev('start', { mode: md.id });
 }
 const mine = (u) => !u.remote; // this computer decides about the fighter
 function fieldTick(dt) {
@@ -195,7 +197,7 @@ function waveOut() {
   F.left = mons.filter((m) => m.alive).length; waveSay(); sendWave();
 }
 function giant(m) { m.big = true; const q = m.d, up = (a) => (a ? { ...a, range: a.range * 1.6, dmg: a.dmg * 1.5 } : a); m.d = { ...q, name: 'Ulkan golem', r: q.r * 1.8, tall: q.tall * 1.8, speed: q.speed * 0.95, xp: q.xp * 4, melee: up(q.melee) }; m.name = 'Ulkan golem'; m.b.root.scale.setScalar(1.8); }
-function fieldEnd(w) { if (S.over) return; S.won = w === 1; S.draw = w === 0; S.place = S.won ? 1 : 2; S.over = true; S.overT = 0; audio.sfx(S.won ? 'win' : 'lose'); if (S.won) FX.pillar(me.x, me.z, 0xffe08a, 40, 3, 2, me.y); }
+function fieldEnd(w) { if (S.over) return; S.won = w === me.team; S.draw = w === 0; S.place = S.won ? 1 : 2; S.over = true; S.overT = 0; audio.sfx(S.won ? 'win' : 'lose'); if (S.won) FX.pillar(me.x, me.z, 0xffe08a, 40, 3, 2, me.y); }
 const fieldText = () => { if (S.mode === 'free') return S.md.name; const left = Math.max(0, S.md.limit - S.matchT); return S.mode === 'team' ? `KO‘KLAR ${F.sc[0]}  :  ${F.sc[1]} QIZILLAR     ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}` : F.phase === 'rest' ? `${F.n + 1}/${S.md.waves}-to‘lqin ${Math.max(0, Math.ceil(8 - F.t))} soniyadan keyin` : `${F.n}/${S.md.waves}-to‘lqin     ${F.left} ta maxluq qoldi`; };
 // ------------------------------------------------------------------ duel: one against one, first to three rounds ----
 const DU = { n: 0, wins: [], phase: '', t: 0, need: 3 };
@@ -204,7 +206,7 @@ function duelRound(n, wins) {
   projs.forEach((p) => scene.remove(p.mesh)); projs = []; hazards.forEach((h) => scene.remove(h.mesh)); hazards = []; walls.forEach((w) => scene.remove(w.mesh)); walls = []; dyn.length = 0; pillars.forEach((p) => scene.remove(p.mesh)); pillars = []; loot.forEach((l) => scene.remove(l.mesh)); loot = [];
   units.forEach((u, i) => {
     const a = Math.PI * i + (n % 2 ? 0 : Math.PI), x = ARENA.x + Math.cos(a) * 19, z = ARENA.z + Math.sin(a) * 19;
-    Object.assign(u, { x, z, ox: x, oz: z, y: floorAt(x, z), oy: floorAt(x, z), vx: 0, vy: 0, vz: 0, lvl: 5, xp: 0, alive: true, deadT: 0, armor: 50, energy: 100, burn: 0, poison: 0, wet: 0, slow: 0, heal: 0, fireCd: 0, abCd: 0, supCd: 0, avatar: 0, sw: 0, q: [], crouch: false, onGround: true, jumps: 0, landedAt: -99, lastHitBy: null, nt: null, tele: S.t });
+    Object.assign(u, { x, z, ox: x, oz: z, y: floorAt(x, z), oy: floorAt(x, z), vx: 0, vy: 0, vz: 0, lvl: 5 + hardUp(u), xp: 0, alive: true, deadT: 0, armor: 50, energy: 100, burn: 0, poison: 0, wet: 0, slow: 0, heal: 0, fireCd: 0, abCd: 0, supCd: 0, avatar: 0, sw: 0, q: [], crouch: false, onGround: true, jumps: 0, landedAt: -99, lastHitBy: null, nt: null, tele: S.t });
     u.fallTop = u.y; u.hp = LV.hp(u); u.face = u.yaw = Math.atan2(ARENA.x - x, ARENA.z - z); u.ch.root.rotation.y = u.face; u.ch.mv = null; u.ai.foe = null; if (u.isPlayer) { C.yaw = u.face; C.pitch = -0.08; }
   });
   Object.assign(Z, { x: ARENA.x, z: ARENA.z, tx: ARENA.x, tz: ARENA.z, r: 34, tr: 5, sr: 34, i: 0, t: 0, state: 'wait' }); placeLoot(ARENA.x, ARENA.z, 'heal');
@@ -244,7 +246,7 @@ const AD = { god: false, fly: false, fast: false, power: false, forever: false }
 function damageUnit(t, dmg, by, el, head, raw) {
   if (!t.alive || t.state === 'drop' || S.won || S.freeze > 0 || t.safe > S.matchT) return;
   if (by && by.isMon && t.isMon) return; if (by && by.remote && !rx) return; if (by && by !== t && by.team && by.team === t.team) return;
-  if (!raw && by && !by.human && !by.isMon && by !== t) dmg *= t.isMon ? 0.8 : tune.botDmg;
+  if (!raw && by && !by.human && !by.isMon && by !== t) dmg *= t.isMon ? 0.8 : tune.botDmg * (S.hard && t.human ? 1.35 : 1);
   if (!raw && by && !by.human && !by.isMon && !t.human && !t.isMon) dmg *= S.mode === 'team' ? 1.6 : Z.r < 150 ? 1 : 0.35; // bots wear each other down slowly, so fifty last a while
   if (by && !raw) dmg *= tune.dmgScale * (by.avatar > 0 ? 1.6 : 1) * (by.isMon ? (t.isPlayer ? 1 : 0.6) : LV.dmg(by)) * (head ? 1.5 : 1);
   if (t.isPlayer && god()) dmg = 0;
@@ -253,18 +255,18 @@ function damageUnit(t, dmg, by, el, head, raw) {
   if (t.sw > 0 && by && by !== t && dmg > 0.5) cancelSwitch(t);
   if (t.isMon) { t.hp -= dmg; if (by && by !== t) { t.foe = by; t.wake = 12; } if (by && by.isPlayer) hitMark(t, dmg, head, el); if (t.hp <= 0) killMon(t, by); return; }
   let rest = dmg; if (t.armor > 0) { const a = Math.min(t.armor, dmg * 0.65); t.armor -= a; rest -= a; }
-  t.hp -= rest; if (by && by !== t) t.lastHitBy = by;
+  t.hp -= rest; if (by && by !== t) { t.lastHitBy = by; t.hitEl = el; t.hitHead = !!head; }
   if (by && by !== t && !t.human) t.ai.foe = by;
   if (by && by.isPlayer && by !== t && !raw) hitMark(t, dmg, head, el);
   if (t.isPlayer && dmg > 0) { S.vig = Math.min(1, S.vig + dmg / 40); S.shake = Math.max(S.shake, Math.min(0.5, dmg / 60)); if (by) showDir(by.x, by.z); if (dmg > 4) { audio.play('body', { vol: 0.7 }); audio.play('hurt', { vol: 0.32 }); } }
   if (t.hp <= 0) kill(t, by || t.lastHitBy);
 }
 function hitMark(t, dmg, head, el) { if (dmg >= 1 || S.hitT <= 0) { S.hitT = 0.16; if (dmg >= 1) { snd(head ? 'head' : 'body', t.x, t.z, head ? 0.8 : 0.6); dmgNum(t.x, t.y + (t.isMon ? t.d.tall * 0.8 : 2.1), t.z, Math.round(dmg), head); } } ev('hit', { el, dmg: Math.round(dmg) }); }
-function kill(t, by) { if (!t.alive) return; sendG('k', { i: t.id, by: by && by !== t ? by.id : 0 }); fall(t, by); }
+function kill(t, by) { if (!t.alive) return; sendG('k', { i: t.id, by: by && by !== t ? by.id : 0, el: t.hitEl, h: t.hitHead ? 1 : 0 }); fall(t, by); }
 /** a fighter is out: runs on every computer of the party */
 function fall(t, by) {
   t.alive = false; t.hp = 0; t.deadT = 0; const place = S.alive; S.alive--; const duel = S.mode === 'duel';
-  if (by && by !== t) { by.kills++; if (by.isPlayer) { S.kills++; toast(`${t.name} safdan chiqdi!  ${S.kills} ta`, '#ffd24a'); audio.play('level', { vol: 0.2, rate: 1.5 }); } if (!by.isMon && !by.remote && !duel) { steal(by, t.own, t.name); gainXp(by, 40); checkAvatar(by); } }
+  if (by && by !== t) { by.kills++; if (by.isPlayer) { S.kills++; audio.play('level', { vol: 0.2, rate: 1.5 }); } if (!by.isMon && !by.remote && !duel) { steal(by, t.own, t.name); gainXp(by, 40); checkAvatar(by); } }
   feed(by && by !== t ? by : null, t); t.falls = (t.falls || 0) + 1; if (S.mode === 'team' && !t.gone && !S.over && (!S.net || S.host)) { F.sc[t.team === 1 ? 1 : 0]++; sendG('sc', { v: F.sc }); }
   FX.colorBurst(ELCOL[t.el], t.x, t.y + 1, t.z, 40, 7, 1, 0.4, 4); FX.burst(t.el, t.x, t.y + 1, t.z, 30, 6); if (!duel) { const c = placeLoot(t.x + 0.9, t.z + 0.5, 'crate', { el: t.own, who: t.name }); c.id = 'c' + t.id + '_' + t.falls; }
   ev('kill', { who: t.name, by: by ? by.name : 'zona' });
@@ -559,7 +561,10 @@ function wish() {
   const fx_ = Math.sin(C.yaw), fz_ = Math.cos(C.yaw), wx = fx_ * iz - fz_ * ix, wz = fz_ * iz + fx_ * ix, l = Math.hypot(wx, wz);
   return l > 0.08 ? [wx / Math.max(1, l), wz / Math.max(1, l), iz] : [0, 0, 0];
 }
+/** the creator starts every match with everything open: top level, all four elements, no wait between them */
+function openAll(u) { if (u.lvl < LV.max) { u.lvl = LV.max; u.xp = 0; if (u.alive) u.hp = LV.hp(u); } if (u.els.length < 4) u.els = [u.own, ...EL.filter((e) => e !== u.own)]; u.swCd = 0; }
 function updatePlayer(dt) {
+  if (P.creator) openAll(me);
   const u = me;
   // look
   const sen = tune.sens * P.set.sens * (S.ads ? 0.6 * P.set.ads : 1); if (P.set.invert) input.dy = -input.dy;
@@ -618,7 +623,7 @@ function sees(a, b) {
   return true;
 }
 function botThink(u) {
-  const ai = u.ai, sight = tune.botSight;
+  const ai = u.ai, sight = tune.botSight * (S.hard ? 1.25 : 1);
   let best = null, bd = 1e9;
   for (const o of targets) { if (o === u || !o.alive || o.state === 'drop' || (u.team && o.team === u.team) || (o.isMon && o.foe !== u && Math.hypot(o.x - u.x, o.z - u.z) > 24)) continue; const d = Math.hypot(o.x - u.x, o.z - u.z); const lim = o === ai.foe ? sight * 1.5 : sight * (o.crouch ? 0.6 : 1); if (d < lim && d < bd && sees(u, o)) { best = o; bd = d; } }
   if (best !== ai.foe) ai.seeT = 0; ai.foe = best;
@@ -643,13 +648,13 @@ function updateBot(u, dt) {
     const dx = f.x - u.x, dz = f.z - u.z, d = Math.hypot(dx, dz) || 1, nx = dx / d, nz = dz / d; ai.seeT += dt; u.face = angLerp(u.face, Math.atan2(dx, dz), 1 - Math.exp(-9 * dt));
     const want = u.el === 'earth' ? 22 : 16, rad = d > want + 6 ? 1 : d < want - 6 ? -0.8 : 0; wx = nx * rad - nz * ai.strafe * 0.8; wz = nz * rad + nx * ai.strafe * 0.8; speed = tune.run * 0.7;
     if (ai.goZone) { const zx = ai.tx - u.x, zz = ai.tz - u.z, zl = Math.hypot(zx, zz) || 1; wx = zx / zl; wz = zz / zl; speed = tune.run; }
-    if (ai.seeT > 0.9 && u.fireCd <= 0 && S.matchT - (u.landedAt || 0) > 10) {
-      const d0 = ELDEF[u.el], t = d / d0.spd, m = muzzle(u, V3()), err = tune.botAim * (0.6 + d / 60) * d;
-      const dir = new G.Vector3(f.x + f.vx * t * 0.6 + rr(-err, err) - m.x, f.y + (f.isMon ? f.d.tall * 0.55 : 1.1) + 0.5 * d0.grav * t * t + rr(-err, err) * 0.4 - m.y, f.z + f.vz * t * 0.6 + rr(-err, err) - m.z);
-      if (shoot(u, dir, u.el, 1)) u.fireCd = 1 / (d0.rate * 0.42) + rng() * 0.3; else u.fireCd = 1;
+    if (ai.seeT > (S.hard ? 0.45 : 0.9) && u.fireCd <= 0 && S.matchT - (u.landedAt || 0) > 10) {
+      const d0 = ELDEF[u.el], t = d / d0.spd, m = muzzle(u, V3()), err = tune.botAim * (S.hard ? 0.6 : 1) * (0.6 + d / 60) * d, lead = S.hard ? 0.95 : 0.6;
+      const dir = new G.Vector3(f.x + f.vx * t * lead + rr(-err, err) - m.x, f.y + (f.isMon ? f.d.tall * 0.55 : 1.1) + 0.5 * d0.grav * t * t + rr(-err, err) * 0.4 - m.y, f.z + f.vz * t * lead + rr(-err, err) - m.z);
+      if (shoot(u, dir, u.el, 1)) u.fireCd = 1 / (d0.rate * (S.hard ? 0.6 : 0.42)) + rng() * 0.3; else u.fireCd = 1;
     }
-    if (u.abCd <= 0 && d < 28 && ai.seeT > 1.2 && rng() < 0.02) { if (u.el !== 'water' || u.hp < 70) ability(u, new G.Vector3(f.x, f.y, f.z)); }
-    if (u.lvl >= 3 && u.supCd <= 0 && d < 20 && ai.seeT > 1.5 && rng() < 0.01) superPower(u, new G.Vector3(dx, f.y - u.y, dz));
+    if (u.abCd <= 0 && d < 28 && ai.seeT > 1.2 && rng() < (S.hard ? 0.04 : 0.02)) { if (u.el !== 'water' || u.hp < 70) ability(u, new G.Vector3(f.x, f.y, f.z)); }
+    if (u.lvl >= 3 && u.supCd <= 0 && d < 20 && ai.seeT > 1.5 && rng() < (S.hard ? 0.025 : 0.01)) superPower(u, new G.Vector3(dx, f.y - u.y, dz));
     if (u.onGround && rng() < 0.006) jump(u); else if (!u.onGround && u.vy < 1 && rng() < 0.03) jump(u);
   } else {
     const dx = ai.tx - u.x, dz = ai.tz - u.z, d = Math.hypot(dx, dz); if (d > 1) { wx = dx / d; wz = dz / d; u.face = angLerp(u.face, Math.atan2(wx, wz), 1 - Math.exp(-8 * dt)); }
@@ -743,8 +748,11 @@ function zoneHurt(dt, dmg) {
 function banner(h, p, secs) { $('bh').textContent = h; $('bp').textContent = p || ''; $('banner').classList.add('show'); S.bannerT = secs; }
 function toast(t, col) { const e = $('toast'); e.textContent = t; e.style.color = col || '#fff'; e.classList.add('show'); S.toastT = 1.8; }
 function feed(by, t) {
-  const d = document.createElement('div'); d.className = 'kf' + ((by && by.isPlayer) || t.isPlayer ? ' me' : ''); d.innerHTML = by ? `<b>${by.name}</b> ${icon(by.el, 16)} <b>${t.name}</b>` : `<b>${t.name}</b> <i>${t.gone ? 'chiqib ketdi' : still() ? 'yiqildi' : 'zonada qoldi'}</i>`;
-  $('feed').prepend(d); while ($('feed').children.length > 5) $('feed').lastChild.remove(); d.dataset.die = S.t + 6;
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }, side = (u) => (u.isPlayer ? 'you' : u.isMon ? 'mon' : me && me.team && u.team === me.team ? 'pal' : u.human ? 'foe' : ''), el = (t.hitEl in ICON && t.hitEl) || (by && by.el in ICON && by.el) || null;
+  const mineKill = by && by.isPlayer, d = mk('div', 'kf' + (mineKill ? ' me' : t.isPlayer ? ' lost' : '')); d.style.setProperty('--k', el && by ? hex(ELCOL[el]) : '#9fb0c8');
+  if (by) { const n = mk('b', side(by), by.name), w = mk('span', 'kw'); if (el) w.innerHTML = icon(el, 18); if (t.hitHead) w.append(mk('em', '', 'BOSHGA')); d.append(n); if (!by.isMon && by.kills > 1) d.append(mk('u', '', String(by.kills))); d.append(w, mk('b', side(t) + ' out', t.name)); } else d.append(mk('b', side(t), t.name), mk('i', '', t.gone ? 'chiqib ketdi' : still() ? 'yiqildi' : 'zonada qoldi'));
+  $('feed').prepend(d); while ($('feed').children.length > 5) $('feed').lastChild.remove(); d.dataset.die = S.t + 6; t.hitEl = null; t.hitHead = false;
+  if (mineKill) { const c = $('kcard'); S.row = S.t - (S.rowT ?? -99) < 12 ? (S.row || 0) + 1 : 1; S.rowT = S.t; c.style.setProperty('--k', d.style.getPropertyValue('--k')); c.textContent = ''; const r = mk('span', 'kc'); if (el) r.innerHTML = icon(el, 34); c.append(r, mk('b', '', S.row > 1 ? `${S.row} TA KETMA-KET` : 'YO‘Q QILINDI'), mk('small', '', t.name)); c.classList.remove('show'); void c.offsetWidth; c.classList.add('show'); }
 }
 const v3 = new G.Vector3();
 function dmgNum(x, y, z, n, head) {
@@ -786,23 +794,30 @@ function updateHud(dt) {
   if (d) $('alt').textContent = Math.max(0, Math.round(me.y - H(me.x, me.z))) + ' m';
   $('hpfill').style.width = clamp(me.hp / LV.hp(me) * 100, 0, 100) + '%'; $('arfill').style.width = me.armor + '%'; $('hpnum').textContent = Math.max(0, Math.ceil(me.hp)); $('hpfill').classList.toggle('low', me.hp < LV.hp(me) * 0.3);
   document.querySelectorAll('#elbar .elbtn').forEach((b) => { const e = b.dataset.el, on = me.avatar > 0 || me.els.includes(e), act = e === me.el || me.avatar > 0; b.classList.toggle('lock', !on); b.classList.toggle('on', act); b.style.setProperty('--e', act ? me.energy + '%' : '0%'); b.style.setProperty('--ec', hex(ELCOL[e])); b.querySelector('i').textContent = on && !act && me.swCd > 0 ? Math.ceil(me.swCd) : ''; });
-  $('lvl').textContent = me.lvl; $('xpfill').style.width = (me.lvl >= LV.max ? 100 : me.xp / LV.need(me.lvl) * 100) + '%';
+  $('lvl').textContent = P.creator ? 99 : me.lvl; $('xpfill').style.width = (me.lvl >= LV.max ? 100 : me.xp / LV.need(me.lvl) * 100) + '%';
   $('supcd').textContent = me.lvl < 3 ? '3-dar.' : me.supCd > 0 ? Math.ceil(me.supCd) : 'Q'; $('sup').classList.toggle('rdy', me.lvl >= 3 && me.supCd <= 0); $('sup').classList.toggle('lock', me.lvl < 3);
   const nb = me.nearBox && me.nearBox.el; $('pickup').style.display = nb ? 'block' : 'none'; if (nb) $('pickup').innerHTML = `<b>F</b> ${ELNAME[nb]} unsurini olish${me.stolen ? ' (' + ELNAME[me.stolen] + ' o‘rniga)' : ''}`;
   const ab = $('abcd'); ab.textContent = me.abCd > 0 ? Math.ceil(me.abCd) : 'E'; $('abil').classList.toggle('rdy', me.abCd <= 0);
   const av = $('avbtn'); av.style.setProperty('--p', (me.avatar > 0 ? me.avatar / tune.avatarTime : avPct(me) / 100) * 100 + '%'); av.classList.toggle('rdy', me.avatar <= 0 && avPct(me) >= 100); av.classList.toggle('on', me.avatar > 0); $('avtxt').textContent = me.avatar > 0 ? Math.ceil(me.avatar) + 's' : avPct(me) >= 100 ? 'R' : `${score(me) - me.avFrom}/${me.avNeed - me.avFrom}`;
   $('duelbar').style.display = still() ? 'block' : 'none'; if (still()) $('duelbar').textContent = S.mode === 'duel' ? duelScore() : fieldText(); $('alive').textContent = S.alive; $('kills').textContent = S.kills;
   const spread = (S.ads ? 4 : 10) + Math.hypot(me.vx, me.vz) * 0.9 + (me.onGround ? 0 : 8) + (S.kick || 0) * 300; $('cross').style.setProperty('--g', spread.toFixed(1) + 'px'); $('cross').style.setProperty('--c', hex(ELCOL[me.el]));
-  for (const c of [...$('feed').children]) if (S.t > +c.dataset.die) c.remove();
+  for (const c of [...$('feed').children]) if (S.t > +c.dataset.die) c.remove(); else if (S.t > c.dataset.die - 0.35) c.classList.add('bye');
   hudSlow -= dt; if (hudSlow <= 0) {
     hudSlow = 0.08; mapDraw($('minimap'), false); compass(); if (S.bigMap) mapDraw($('bigcv'), true);
     const s = zNow2(), left = Math.max(0, ((Z.state === 'wait' ? s.wait : s.shrink) - Z.t) / tune.zonePace), out = Math.hypot(me.x - Z.x, me.z - Z.z) > Z.r;
-    if (S.mode === 'duel') { $('zonetxt').textContent = DU.phase === 'fight' ? (DU.t < 45 ? `Maydon torayishiga ${Math.ceil(45 - DU.t)} soniya` : 'Maydon toraymoqda!') : `${DU.n}-raund`; $('zonetxt').classList.toggle('out', out); return; } if (still()) { $('zonetxt').textContent = out ? 'Maydonga qayting!' : S.mode === 'free' ? 'Erkin sayr' : S.mode === 'team' ? 'Ko‘klar jamoasi' : 'Maydonni himoya qiling'; $('zonetxt').classList.toggle('out', out); return; }
+    if (S.mode === 'duel') { $('zonetxt').textContent = DU.phase === 'fight' ? (DU.t < 45 ? `Maydon torayishiga ${Math.ceil(45 - DU.t)} soniya` : 'Maydon toraymoqda!') : `${DU.n}-raund`; $('zonetxt').classList.toggle('out', out); return; } if (still()) { $('zonetxt').textContent = out ? 'Maydonga qayting!' : S.mode === 'free' ? 'Erkin sayr' : S.mode === 'team' ? (me.team === 2 ? 'Qizillar jamoasi' : 'Ko‘klar jamoasi') : 'Maydonni himoya qiling'; $('zonetxt').classList.toggle('out', out); return; }
     $('zonetxt').textContent = d ? 'Tushish' : out ? `ZONADAN TASHQARIDASIZ (${Math.ceil(Math.hypot(me.x - Z.x, me.z - Z.z) - Z.r)} m)` : `Zona ${Z.i + 1} · ${Z.state === 'wait' ? 'torayishga' : 'torayyapti'} ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
     $('zonetxt').classList.toggle('out', out && !d);
   }
 }
 
+/** draws the four heroes once, behind the loading screen, for the buttons in the menu */
+function portraits() {
+  const W = 132, HH = 96, sc = new G.Scene(), cam = new G.PerspectiveCamera(15, W / HH, 0.1, 30), px = renderer.getPixelRatio(), key = new G.DirectionalLight(0xfff0dd, 3.2), rim = new G.DirectionalLight(0xffffff, 2.6); key.position.set(2, 3, 4); rim.position.set(-3, 3, -3); sc.add(key, rim, new G.HemisphereLight(0xcfe2ff, 0x40382e, 1.6)); sc.environment = scene.environment; cam.position.set(0.35, 1.55, 2.6); cam.lookAt(0, 1.47, 0);
+  const full = renderer.getSize(new G.Vector2());
+  try { for (const e of EL) { const c = makeChar(e); c.update(0.4, { speed: 0, air: false, t: 1, dead: false }); c.root.rotation.y = 0.3; sc.add(c.root); sc.background = new G.Color(ELCOL[e]).multiplyScalar(0.16); renderer.setViewport(0, full.y - HH, W, HH); renderer.setScissor(0, full.y - HH, W, HH); renderer.setScissorTest(true); renderer.render(sc, cam); const o = document.querySelector(`.pick[data-el=${e}] canvas`); o.width = W * px; o.height = HH * px; o.getContext('2d').drawImage(canvas, 0, 0, o.width, o.height, 0, 0, o.width, o.height); sc.remove(c.root); c.dispose(); } } catch (x) { console.warn('portraits', x); }
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, full.x, full.y);
+}
 // ------------------------------------------------------------------ scenes -------------------------------
 function setScene(n) {
   S.scene = n; $('edit').classList.toggle('show', n === 'edit'); if (n !== 'play') admOpen(false); $('mute').style.display = n === 'edit' ? 'none' : '';
@@ -815,7 +830,7 @@ let lobbyChar = null, lobbyAt = null;
 /** a dry, treeless spot on a lake shore, with the sun on the fighter's face */
 function findLobby() { let best = null, bs = -1e9; for (let a = 0; a < 6.28; a += 0.1) for (const [lx, lz, lr] of BIG ? LAKES.map((l) => [l.x, l.z, l.r * 0.7]) : [[-150, -130, 50], [150, -175, 62], [-100, 250, 40]]) for (let r = lr * 0.3; r < lr * 2; r += 1.5) { const dx = Math.cos(a), dz = Math.sin(a), x = lx + dx * r, z = lz + dz * r, h = H(x, z); if (h < 0.7 || h > 2.4) continue; const ch = H(x + dx * 5.5, z + dz * 5.5); let s = dx * world.sunDir.x * 1.6 + dz * world.sunDir.z * 1.6 - Math.abs(ch - h - 0.4) * 0.8 - Math.abs(h - 1.2) * 0.4; for (const o of [-2, -1, 1, 2]) s -= Math.abs(H(x - dz * o, z + dx * o) - h) * 1.6; for (const k of [3, 7.4]) s -= Math.max(0, Math.abs(H(x + dx * k, z + dz * k) - h) - 0.35) * 1.5; for (let k = -5; k < 7; k += 1.5) for (const o of [-2, 0, 2]) if (solidAt(x + dx * k - dz * o, h + 1, z + dz * k + dx * o)) s -= 2; if (world.treeAt(x + dx * 2.5, z + dz * 2.5, 8.5)) s -= 9; if (s > bs) { bs = s; best = { x, z, dx, dz }; } break; } return best || { x: 30, z: 30, dx: 0, dz: 1 }; }
 function toLobby() {
-  if (S.net) { sendG('by', {}); S.net = false; } clearMatch(); if (S.editing) return openEditor(); if (WORLD === 'work') enterWorld('small'); useRules(A.rules); setScene('lobby'); world.setWeather('clear', true); lobbyAt = isle.lobby = isle.lobby || findLobby(); const { x, z } = lobbyAt; if (!lobbyChar) { lobbyChar = makeChar(S.pick); scene.add(lobbyChar.root); }
+  if (S.net) { sendG('by', {}); S.net = false; } if (N.party && N.party.pub && S.scene !== 'loading') net.leave(); clearMatch(); if (S.editing) return openEditor(); if (WORLD === 'work') enterWorld('small'); useRules(A.rules); setScene('lobby'); world.setWeather('clear', true); lobbyAt = isle.lobby = isle.lobby || findLobby(); const { x, z } = lobbyAt; if (!lobbyChar) { lobbyChar = makeChar(S.pick); scene.add(lobbyChar.root); }
   lobbyChar.root.visible = true; lobbyChar.setEl(S.pick); lobbyChar.root.position.set(x, H(x, z), z); markEl(S.pick); ui.draw();
 }
 function begin(o = {}) { if (!ready) return; if (lobbyChar) lobbyChar.root.visible = false; for (const q of mates.values()) q.ch.root.visible = false; audio.start(); audio.sfx('ui'); const kind = o.map ? 'work' : o.mode === 'map' ? 'small' : modeOf(o.mode).world, run = () => { if (kind !== WORLD) enterWorld(kind); if (o.map) mapImg = loadMap(o.map).map; useRules(o.rules || A.rules); applySet(); startMatch(o); markEl(me.el); }; withWorld(kind, run);
@@ -829,7 +844,7 @@ function withWorld(kind, run) {
 let editor = null;
 /** opens the workspace: with a map from the list, or the one being worked on after a test */
 function openEditor(m) {
-  if (!P.creator || !ready) return; if (N.party && !S.editing) return ui.note('Workspace ga kirish uchun avval guruhdan chiqing', [], 5); ui.show(''); if (lobbyChar) lobbyChar.root.visible = false; for (const q of mates.values()) q.ch.root.visible = false;
+  if (!ready) return; net.unqueue(); if (N.party && !S.editing) return ui.note('Workspace ga kirish uchun avval guruhdan chiqing', [], 5); ui.show(''); if (lobbyChar) lobbyChar.root.visible = false; for (const q of mates.values()) q.ch.root.visible = false;
   withWorld('work', () => { if (WORLD !== 'work') enterWorld('work'); applySet(); world.setWeather('clear', true); S.editing = true; me = null; editor = editor || makeEditor({ scene, camera, canvas, mesh: propMesh, beast: makeBeast, play: (map) => { editor.close(); begin({ mode: 'map', map }); }, exit: () => { S.editing = false; editor.close(); toLobby(); } }); setScene('edit'); editor.open(m); });
 }
 const leaveEdit = () => { if (!S.editing) return; S.editing = false; if (editor.E.on) editor.close(); };
@@ -837,7 +852,7 @@ function admOpen(on) { const p = $('adm'); if (p.classList.contains('show') === 
 function admDraw() {
   const p = $('adm'), boss = !S.net || S.host; p.textContent = ''; p.append(ui.el('h4', '', 'Yaratuvchi kuchlari')); const g = ui.el('div', 'edg'); p.append(g);
   const sw = (k, n, f) => g.append(ui.btn(n, () => { AD[k] = !AD[k]; if (f) f(AD[k]); admDraw(); }, AD[k] ? 'on' : '')), go = (n, f) => g.append(ui.btn(n, () => { if (me && me.alive) f(); admOpen(false); }));
-  go('Avatar bo‘lish', () => goAvatar(me)); sw('forever', 'Avatar tugamasin'); sw('god', 'O‘lmaslik'); sw('power', 'Cheksiz quvvat'); sw('fast', 'Tez yugurish'); sw('fly', 'Uchish'); go('Eng yuqori daraja', () => { me.lvl = LV.max; me.xp = 0; me.hp = LV.hp(me); me.armor = 100; });
+  go('Avatar bo‘lish', () => goAvatar(me)); sw('forever', 'Avatar tugamasin'); sw('god', 'O‘lmaslik'); sw('power', 'Cheksiz quvvat'); sw('fast', 'Tez yugurish'); sw('fly', 'Uchish'); go('To‘liq jon va zirh', () => { me.hp = LV.hp(me); me.armor = 100; });
   if (boss) { if (S.mode !== 'duel') for (const [k, n] of [['wolf', 'Bo‘ri chaqirish'], ['spider', 'O‘rgimchak chaqirish'], ['golem', 'Golem chaqirish'], ['wyvern', 'Ajdar chaqirish']]) go(n, () => { if (mons.length < 60) addMonster(k, me.x + Math.sin(C.yaw) * 14, me.z + Math.cos(C.yaw) * 14); }); go('Botlarni yengish', () => { for (const u of units.slice()) if (!u.human && u.alive && !u.remote && !(u.team && u.team === me.team)) kill(u, me); }); for (const [k, n] of [['clear', 'Ochiq havo'], ['cloudy', 'Bulutli'], ['rain', 'Yomg‘ir']]) go(n, () => world.setWeather(k)); }
   p.append(ui.el('p', '', AD.fly ? 'Uchish: Space tepaga, C pastga. Yopish: B' : 'Yopish: B. Keyin ekranni bosing.'));
 }
@@ -845,7 +860,7 @@ function showOver() {
   setScene('over'); const won = S.won, m = Math.floor(S.matchT / 60), s = String(Math.floor(S.matchT % 60)).padStart(2, '0');
   $('ovh').textContent = won ? "G'ALABA!" : 'O\'YIN TUGADI'; $('ovh').className = won ? 'win' : '';
   $('ovmode').textContent = S.md.name;
-  $('ovp').textContent = S.mode === 'team' ? `${S.draw ? 'Durang' : won ? 'Ko‘klar yutdi' : 'Qizillar yutdi'}   ${F.sc[0]} : ${F.sc[1]}` : S.mode === 'wave' ? (won ? 'Hamma to‘lqinga bardosh berdingiz' : `${F.n}-to‘lqingacha yetdingiz`) : won ? 'Orolda oxirgi tirik jangchi siz' : `Siz #${S.place} o'rinni oldingiz`;
+  $('ovp').textContent = S.mode === 'team' ? `${S.draw ? 'Durang' : (won ? me.team : 3 - me.team) === 1 ? 'Ko‘klar yutdi' : 'Qizillar yutdi'}   ${F.sc[0]} : ${F.sc[1]}` : S.mode === 'wave' ? (won ? 'Hamma to‘lqinga bardosh berdingiz' : `${F.n}-to‘lqingacha yetdingiz`) : won ? 'Orolda oxirgi tirik jangchi siz' : `Siz #${S.place} o'rinni oldingiz`;
   if (!S.saved) { S.saved = true; const r = addMatch({ mode: S.mode, wave: F.n, total: units.length, won, kills: S.kills, mons: me ? me.mkills : 0, place: S.place, time: S.matchT, avatars: S.avatars || 0 }); S.avatars = 0; ui.note(`+${r.xp} tajriba${r.up ? ` · yangi daraja: ${r.up}!` : ''}`, [], 5); r.got.forEach((g) => ui.note('Yutuq: ' + g[1], [], 7)); net.refresh(); }
   const best = units.slice().sort((a, b) => b.kills - a.kills).slice(0, 5); $('ovtop').innerHTML = S.mode === 'duel' || S.mode === 'wave' ? '' : 'Eng kuchlilar: ' + best.map((u) => `<b>${u.name}</b> ${u.kills}`).join(' · ');
   if (S.mode === 'duel') $('ovp').textContent = duelScore();
@@ -910,7 +925,8 @@ function render(alpha, dt) {
     zoneMesh.scale.set(Z.r, 1, Z.r); zoneMesh.position.set(Z.x, 100, Z.z); zoneMesh.material.uniforms.t.value = S.t; zoneMesh.visible = Z.r < (S.md.start || 1e4) * 0.97; nextRing.scale.set(Z.tr, 1, Z.tr); nextRing.position.set(Z.tx, 30, Z.tz); nextRing.visible = me.state !== 'drop';
     scene.fog.density = (me.state === 'drop' ? 0.0006 : 0.0016) * world.fogMul;
   }
-  renderer.render(scene, camera);
+  const pic = S.scene === 'lobby' ? menuPicture(innerWidth, innerHeight) : null; if (!pic) return renderer.render(scene, camera);
+  const hid = world.root.children.filter((c) => c.visible && !c.isLight), bg = scene.background; for (const c of hid) c.visible = false; scene.background = pic; renderer.render(scene, camera); scene.background = bg; for (const c of hid) c.visible = true; // the creator's own menu background
 }
 
 // ------------------------------------------------------------------ playing with friends ------------------
@@ -951,7 +967,7 @@ function heard(from, d) {
   else if (d.k === 'j') { if (own(u, from)) { u.sw = 0; jump(u); } }
   else if (d.k === 'd') { const by = byId(d.by); if (u && !u.remote && own(by, from) && (d.el in ELCOL)) { rx++; damageUnit(u, clamp(n0(d.g), 0, 400), by, d.el, !!d.h, true); rx--; } }
   else if (d.k === 'e') { const by = byId(d.by); if (u && !u.remote && own(by, from)) { const o = {}; for (const k of ['burn', 'wet', 'slow', 'poison', 'kx', 'kz', 'up']) if (d[k]) o[k] = clamp(n0(d[k]), -40, 40); rx++; affect(u, by, o); rx--; } }
-  else if (d.k === 'k') { if (own(u, from) && !u.isMon && u.alive) fall(u, byId(d.by)); }
+  else if (d.k === 'k') { if (own(u, from) && !u.isMon && u.alive) { u.hitEl = d.el in ELCOL ? d.el : null; u.hitHead = !!d.h; fall(u, byId(d.by)); } }
   else if (d.k === 'mk') { if (from === S.hostPid && u && u.isMon && u.alive) monFall(u, byId(d.by), LOOTK[d.l] ? d.l : ''); }
   else if (d.k === 't') { const l = loot.find((q) => q.id === d.id); if (l && !l.taken) { l.taken = true; scene.remove(l.mesh); } }
   else if (d.k === 'rn') { if (from === S.hostPid && S.mode === 'duel') duelNext(d.n | 0, d.w.map(n0), !!d.f); }
@@ -965,7 +981,7 @@ function heard(from, d) {
 }
 /** a friend closed the game or went back to the lobby in the middle of a match */
 function leftMatch(pid) {
-  if (!S.net || S.scene === 'lobby') return; const u = units.find((q) => q.pid === pid); if (!u || u.gone) return; u.gone = true; if (!S.over) toast(`${u.name} o‘yindan chiqdi`, '#ffd24a');
+  if (!S.net || S.scene === 'lobby') return; const u = units.find((q) => q.pid === pid); if (!u || u.gone) return; u.gone = true; if (!S.over && (u.alive || !S.ffa)) toast(`${u.name} o‘yindan chiqdi`, '#ffd24a');
   if (S.mode === 'duel') { if (!S.over) { const w = DU.wins.slice(); w[units.indexOf(me)] = DU.need; S.host = true; duelNext(DU.n, w, true); } return; }
   if (pid === S.hostPid) { const next = units.find((q) => q.human && !q.gone); if (next) { S.hostPid = next.pid; if (next === me) { S.host = true; S.monT = 20; for (const q of units) if (!q.human) { q.remote = false; q.ai.tx = q.x; q.ai.tz = q.z; q.landedAt = S.matchT; q.fallTop = q.y; } mons.forEach((m) => { m.remote = false; m.hx = m.x; m.hz = m.z; }); } } }
   if (u.alive) fall(u, null);
@@ -1001,7 +1017,7 @@ function lobbyMates(dt, dx, dz) {
 }
 let mateT = 0;
 function matchTags(alpha) {
-  if (S.net && !S.over) for (const u of units) if (u.human && u !== me && u.alive && (S.mode !== 'duel' || nearCam(u.x, u.z, 60))) { const d = Math.hypot(u.x - me.x, u.z - me.z); tag(u.pid, lerp(u.ox, u.x, alpha), lerp(u.oy, u.y, alpha) + (u.crouch ? 1.75 : 2.15), lerp(u.oz, u.z, alpha), u.name, (net.speaking(u.pid) ? '🔊 ' : '') + (S.mode === 'duel' ? '' : Math.round(d) + ' m'), u.team ? '#7dffa4' : '#ff9a8a', u.hp / LV.hp(u) * 100); }
+  if (S.net && !S.over) for (const u of units) if (u.human && u !== me && u.alive && (u.team && u.team === me.team || (nearCam(u.x, u.z, 60) && (S.mode === 'duel' || ((u.tagV = (S.frame + u.id) % 12 ? u.tagV : sees(me, u))))))) { const d = Math.hypot(u.x - me.x, u.z - me.z); tag(u.pid, lerp(u.ox, u.x, alpha), lerp(u.oy, u.y, alpha) + (u.crouch ? 1.75 : 2.15), lerp(u.oz, u.z, alpha), u.name, (net.speaking(u.pid) ? '🔊 ' : '') + (S.mode === 'duel' ? '' : Math.round(d) + ' m'), u.team ? '#7dffa4' : '#ff9a8a', u.hp / LV.hp(u) * 100); }
   if (S.mode === 'team' && !S.over) for (const u of units) if (!u.human && u.alive) { const d = Math.hypot(u.x - me.x, u.z - me.z), al = u.team === me.team; if (al || (d < 45 && ((u.tagV = (S.frame + u.id) % 12 ? u.tagV : sees(me, u))))) tag('u' + u.id, lerp(u.ox, u.x, alpha), lerp(u.oy, u.y, alpha) + 2.15, lerp(u.oz, u.z, alpha), u.name, al ? Math.round(d) + ' m' : '', al ? '#6db8ff' : '#ff7a6a', u.hp / LV.hp(u) * 100); }
   if (S.mark && S.t < S.mark.till) tag('mark', S.mark.x, S.mark.y + 0.8, S.mark.z, '▼', `${S.mark.who} · ${Math.round(Math.hypot(S.mark.x - me.x, S.mark.z - me.z))} m`, '#ffd24a'); sweep();
   if ((mateT -= 1) < 0) { mateT = 12; const box = $('mates'); box.textContent = ''; if (me.team) for (const u of units) if (u.team === me.team && u !== me) { const d = document.createElement('div'), b = document.createElement('div'), f = document.createElement('i'); d.className = 'mate' + (u.alive ? '' : ' dead'); d.textContent = (net.speaking(u.pid) ? '🔊 ' : '') + u.name + (u.alive ? '' : ' (yiqildi)'); b.className = 'bar'; f.style.width = (u.alive ? clamp(u.hp / LV.hp(u) * 100, 0, 100) : 0) + '%'; f.style.background = '#5df08a'; b.append(f); d.append(b); box.append(d); } }
@@ -1041,6 +1057,7 @@ function step(dt) {
     for (const u of units) if (!u.alive) { u.deadT += dt; u.vx = u.vz = 0; const g = Math.max(H(u.x, u.z), WATER - 0.35); if (u.y < g) u.y = Math.min(g, u.y + dt); if (u.y > g) { u.vy -= 22 * dt; u.y = Math.max(g, u.y + u.vy * dt); } }
     if (S.mode !== 'duel') updateMons(dt); updateProjs(dt); updateHazards(dt); templeFire(); updateZone(dt);
     if (S.won && !S.vic && S.overT > 0.35 && me.alive && me.onGround && Math.hypot(me.vx, me.vz) < 0.5) { S.vic = true; emote(me, ['cheer', 'flex', 'lazgi', 'salto'][fx() * 4 | 0]); }
+    if (S.ffa && S.over && S.net && !still() && S.overT > 1) { sendG('by', {}); S.net = false; net.leave(); } // out of an online match: the others play on without this computer
     if (S.over && S.scene === 'play') { S.overT += dt; if (S.overT > 2.2) showOver(); }
     S.shake = Math.max(0, S.shake - dt * 2.4); FX.update(dt); glowP.update(dt); solidP.update(dt); SP.update(dt); debris.update(dt);
     if (S.scene === 'play' && !S.bigMap && input.hadLock && !input.locked && !S.over && !ui.typing()) setScene('pause');
@@ -1097,7 +1114,7 @@ window.game = {
 (async function boot() {
   $('loading').classList.add('show');
   if (params.get('net') !== '0') find(); try {
-    await loadModels(); await new Promise((ok) => requestAnimationFrame(() => ok())); propMat = paintMat(1); renderSounds();
+    $('loadtxt').textContent = 'Qahramonlar tayyorlanmoqda…'; await loadModels(); $('loadtxt').textContent = 'Orol tayyorlanmoqda…'; await new Promise((ok) => requestAnimationFrame(() => ok())); propMat = paintMat(1); renderSounds();
     enterWorld('small'); initShots(); debris = new Debris(scene, pebble(), rockM(), groundAt); makeZoneVisuals();
   } catch (e) { $('loadtxt').textContent = "Yuklashda xato: " + e.message; throw e; }
   document.querySelectorAll('[data-ic]').forEach((e) => { e.insertAdjacentHTML('afterbegin', icon(e.dataset.ic, +e.dataset.sz || 26)); });
@@ -1110,10 +1127,10 @@ window.game = {
   $('mute').addEventListener('click', () => { audio.setMuted(!audio.muted); $('mute').classList.toggle('off', audio.muted); });
   A.busy = () => S.scene !== 'lobby' && S.scene !== 'loading'; initCreator({ edit: (m) => openEditor(m), choose: (m) => { S.map = m; S.lobbyMode = 'map'; net.setMode('map'); ui.draw(); } });
   setupTouch(); S.pick = EL.includes(P.el) ? P.el : 'fire';
-  ui.init({ quiet: params.has('manual') || params.has('scene') || params.has('quiet'), mode: () => S.lobbyMode || 'br', map: () => S.map, setMode: (m) => { S.lobbyMode = m; }, account: () => { applySet(); if (S.scene === 'lobby') pick(EL.includes(P.el) ? P.el : 'fire'); }, emotes: () => emotePanel(), inMatch: () => S.scene !== 'lobby', toLobby: () => { leaveEdit(); if (S.scene !== 'lobby') toLobby(); }, sound: (n) => audio.play(n, { vol: 0.35 }), apply: applySet, unlock: () => { input.hadLock = false; input.down.clear(); }, lock: () => { if (S.scene === 'play' && canvas.requestPointerLock && !isTouch) { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* a click will do it */ } } },
-    net: { go: (o) => { leaveEdit(); if (S.scene !== 'lobby') toLobby(); begin({ mode: modeOf(o.mode).id, map: o.map ? cleanMap(o.map) : null, rules: cleanRules(o.rules), seed: o.seed >>> 0 || 1, bots: clamp(o.bots | 0, 0, 100), players: o.players.slice(0, 4).map((q) => ({ pid: String(q.pid), nick: cleanName(q.nick) || 'Jangchi', el: EL.includes(q.el) ? q.el : 'fire' })), host: false, hostPid: String(o.hostPid) }); }, game: (c, d) => { if (d.k === 'le') { const q = mates.get(c); if (q && EMOTES[d.n]) q.ch.emote(d.n); } else heard(c, d); }, left: leftMatch } });
+  ui.init({ quiet: params.has('manual') || params.has('scene') || params.has('quiet'), play: () => playNow(), alone: (mode) => { if (ready && S.scene === 'lobby' && !N.party) begin({ mode, hard: true }); }, mode: () => S.lobbyMode || 'br', map: () => S.map, setMode: (m) => { S.lobbyMode = m; }, account: () => { applySet(); if (S.scene === 'lobby') pick(EL.includes(P.el) ? P.el : 'fire'); }, emotes: () => emotePanel(), inMatch: () => S.scene !== 'lobby', toLobby: () => { leaveEdit(); if (S.scene !== 'lobby') toLobby(); }, sound: (n) => audio.play(n, { vol: 0.35 }), apply: applySet, unlock: () => { input.hadLock = false; input.down.clear(); }, lock: () => { if (S.scene === 'play' && canvas.requestPointerLock && !isTouch) { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* a click will do it */ } } },
+    net: { go: (o) => { leaveEdit(); if (S.scene !== 'lobby') toLobby(); begin({ mode: modeOf(o.mode).id, map: o.map ? cleanMap(o.map) : null, rules: cleanRules(o.rules), seed: o.seed >>> 0 || 1, bots: clamp(o.bots | 0, 0, 100), ffa: !!o.ffa, players: o.players.slice(0, 8).map((q) => ({ pid: String(q.pid), nick: cleanName(q.nick) || 'Jangchi', el: EL.includes(q.el) ? q.el : 'fire' })), host: false, hostPid: String(o.hostPid) }); }, start: () => playNow(), game: (c, d) => { if (d.k === 'le') { const q = mates.get(c); if (q && EMOTES[d.n]) q.ch.emote(d.n); } else heard(c, d); }, left: leftMatch } });
   applySet(); keepAlive();
-  ready = true; toLobby(); pick(EL.includes(params.get('el')) ? params.get('el') : S.pick);
+  ready = true; if (!manual) portraits(); toLobby(); pick(EL.includes(params.get('el')) ? params.get('el') : S.pick);
   if (params.get('scene') === 'play') { begin({ skip: params.get('skipdrop') === '1', mode: params.get('mode') || 'br' }); }
   render(1, STEP); requestAnimationFrame(frame);
 })();

@@ -27,7 +27,8 @@ export function adopt(uid, key, d, name) {
 /** forgets the player on this browser and starts a new one; the settings of this computer stay */
 export function forget() { const set = P.set; Object.assign(P, fresh(), { set }); save(true); }
 // account level and rank
-export const accLevel = (xp = P.xp) => { let l = 1, need = 200, x = xp; while (x >= need) { x -= need; l++; need = 200 + (l - 1) * 80; } return { l, x: Math.floor(x), need }; };
+/** the creator is always at the top; the real experience is still counted underneath */
+export const accLevel = (xp = P.xp) => { if (P.creator) return { l: 99, x: 1, need: 1 }; let l = 1, need = 200, x = xp; while (x >= need) { x -= need; l++; need = 200 + (l - 1) * 80; } return { l, x: Math.floor(x), need }; };
 const RANKS = [[1, 'Yangi jangchi'], [3, 'Shogird'], [6, 'Jangchi'], [10, 'Usta'], [15, 'Katta usta'], [22, 'Unsur sohibi'], [30, 'Afsona']];
 export const rankOf = (l) => RANKS.reduce((a, r) => (l >= r[0] ? r[1] : a), RANKS[0][1]);
 export const GOALS = [

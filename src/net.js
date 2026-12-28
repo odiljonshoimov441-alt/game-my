@@ -5,7 +5,7 @@ import { P, save, cleanName, cleanText, cleanCode, accLevel } from './profile.js
 import { params } from './engine.js';
 import { A, find, pull } from './account.js';
 import { modeOf } from './modes.js';
-const PRE = 'elbattle-v3-', ROOM = 'elbattle-v3-room-', AB = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', EL = ['fire', 'water', 'earth', 'air'], MAX = 4, P2P = params.get('p2p') !== '0';
+const PRE = 'elbattle-v3-', ROOM = 'elbattle-v3-room-', AB = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', EL = ['fire', 'water', 'earth', 'air'], MAX = 4, MANY = 8, P2P = params.get('p2p') !== '0';
 /** links: code -> { conn: direct line or null, srv: reachable through the server, ... }. party: null or { lead, mode, m: [{ pid, nick, el, lvl }] } */
 export const N = { state: 'off', srv: false, links: new Map(), party: null, invites: new Map(), where: 'lobby', chat: [], mic: false, stream: null, calls: new Map(), voices: new Map(), talk: new Map(), h: {} };
 const fire = (e, ...a) => { const f = N.h[e]; if (f) f(...a); }, friend = (c) => P.friends.find((f) => f.code === c), sent = new Set(), asked = new Map();
@@ -29,6 +29,9 @@ function heard(d, w) {
   else if (d.t === 'who') { const on = new Set(d.on); for (const c of near()) { const l = N.links.get(c); if (on.has(c)) { if (l) { l.miss = 0; if (!l.srv || !l.hi) greet(c, l); } else greet(c, link(c)); } else if (l && l.srv && ++l.miss > 1) { l.srv = false; gone(c, l); } } }
   else if (d.t === 'off') for (const c of d.u) { const l = N.links.get(c); if (l && l.srv && !l.hi) { l.srv = false; gone(c, l); } }
   else if (d.t === 'found') { const j = joining; if (!j || d.code !== j.code || j.uid) return; if (d.uid) met(j, d.uid); else j.srv = 2; }
+  else if (d.t === 'q') { if (N.q && N.q.mode === d.mode) { Object.assign(N.q, { n: d.n | 0, cap: d.cap | 0, on: d.on | 0, all: d.all && typeof d.all === 'object' ? d.all : {} }); if (!N.q.now) N.q.end = Date.now() + Math.max(0, Math.min(60000, +d.left || 0)); fire('queue'); } }
+  else if (d.t === 'solo') { if (N.q && N.q.mode === d.mode) alone(); }
+  else if (d.t === 'mt') matched(d);
   else if (d.t === 'room' && !d.ok && d.code && d.code === N.room) { closeRoom(); openRoom(); }
 }
 const link = (c) => { const l = { conn: null, srv: false, hi: false, miss: 0, t: Date.now(), ping: 0, nick: '', el: 'fire', lvl: 1, st: 'lobby', n: 1, born: Date.now(), tried: 0 }; N.links.set(c, l); return l; };
@@ -40,6 +43,25 @@ const near = () => new Set([...P.friends.map((f) => f.code), ...sent, ...N.links
 function who() { const u = [...near()]; if (up() && u.length) tell({ t: 'who', u }); }
 let wish = false; // the lobby button was pressed before the line was ready
 const status = () => { if (N.state !== 'busy' || N.srv) set(N.srv || (peer && peer.open) ? 'on' : running ? 'connecting' : 'off'); if (wish && N.state === 'on') { wish = false; openRoom(); } };
+// ---- online match with strangers: the server puts players together, the first one starts the match
+export function queue(mode) { if (N.party) return 'Avval guruhdan chiqing. Guruh bilan bo‘lsa, “Guruh bilan boshlash”ni bosing'; if (!up()) return N.state === 'connecting' ? 'Serverga ulanmoqda, bir ozdan keyin yana bosing' : 'O‘yin serveriga ulanib bo‘lmadi'; closeRoom(); joining = null; N.want = null; N.q = { mode: modeOf(mode).id, n: 1, cap: 0, on: 0, all: {}, end: Date.now() + 60000, now: false }; askMatch(); return ''; }
+export function unqueue() { if (!N.q) return; N.q = null; tell({ t: 'uq' }); }
+const askMatch = () => { if (N.q) tell({ t: 'q', mode: N.q.mode, c: me(), now: N.q.now ? 1 : 0 }); };
+const alone = () => { if (!N.q) return; const m = N.q.mode; unqueue(); fire('alone', m); }; // nobody came: computer fighters
+setInterval(() => { if (N.q && Date.now() > N.q.end + (N.q.now ? 0 : 6000)) alone(); else askMatch(); }, 2000); // the server says when; without its answer the game starts by itself
+/** do not wait any longer: play with whoever has been found */
+export function startNow() { if (!N.q || N.q.now) return; N.q.now = true; N.q.end = Date.now() + 4000; askMatch(); }
+const again = (mode) => { const e = queue(mode); if (e) fire('note', e); fire('queue'); };
+function matched(d) {
+  if (!N.q || N.party) return; const id = String(d.id), mode = modeOf(d.mode).id, lead = cleanCode(d.lead), m = (Array.isArray(d.m) ? d.m : []).slice(0, MANY).map((q) => ({ pid: cleanCode(q.pid), ...card(q) })); if (m.length < 2 || !m.some((q) => q.pid === P.code) || !m.some((q) => q.pid === lead)) return;
+  N.q = null; if (N.mic) mic(false); N.party = { lead, mode, m, pub: true, id, ready: new Set([P.code]), go: false }; for (const q of m) if (q.pid !== P.code) Object.assign(N.links.get(q.pid) || link(q.pid), { nick: q.nick, el: q.el, lvl: q.lvl, srv: true, hi: true, st: 'lobby', miss: 0 }); fire('found', m.length); fire('change');
+  const t0 = Date.now(), here = () => N.party && N.party.id === id && !N.party.go, tick = setInterval(() => {
+    if (!here()) return clearInterval(tick); const p = N.party, late = Date.now() - t0;
+    if (p.lead !== P.code) { send(p.lead, { t: 'rd', id }); if (late > 14000) { clearInterval(tick); leave(); again(mode); } return; }
+    if (p.lead !== lead || (p.m.some((q) => !p.ready.has(q.pid)) && late < 5000)) { if (late > 14000) { clearInterval(tick); leave(); again(mode); } return; }
+    clearInterval(tick); p.m = p.m.filter((q) => p.ready.has(q.pid)); if (p.m.length < 2) { N.party = null; return again(mode); } share(); p.go = true; fire('start');
+  }, 400);
+}
 // ---- lobby code
 export const cleanRoom = (s) => cleanCode(s).slice(0, 6);
 export function openRoom() {
@@ -55,7 +77,7 @@ export function closeRoom() { const r = room; room = null; if (N.room) tell({ t:
 const NOROOM = 'Bunday lobbi topilmadi. Kodni tekshiring, do‘stingiz o‘yinni va lobbini yopmagan bo‘lsin';
 export function enterRoom(text) {
   const code = cleanRoom(text); if (code.length !== 6) return 'Lobbi kodi 6 ta belgidan iborat'; if (code === N.room) return 'Bu o‘zingizning lobbingiz. Kodni do‘stingizga yuboring'; if (!['on', 'connecting'].includes(N.state)) return 'Hozir internetga ulanmagan'; if (N.where === 'match') return 'Avval jangdan chiqing';
-  closeRoom(); leave(); const j = (joining = { code, uid: '', sent: false, srv: 0, p2p: 0 }); // srv, p2p: 0 not asked, 1 asked, 2 not found there
+  unqueue(); closeRoom(); leave(); const j = (joining = { code, uid: '', sent: false, srv: 0, p2p: 0 }); // srv, p2p: 0 not asked, 1 asked, 2 not found there
   const step = () => {
     if (joining !== j) return clearInterval(look); if (j.uid) { if (!online(j.uid)) { who(); open(j.uid); } return; }
     if (!j.srv && up()) { j.srv = 1; tell({ t: 'find', code }); }
@@ -88,11 +110,12 @@ export function start() {
   peer.on('disconnected', () => { if (peer && !peer.destroyed) { status(); setTimeout(() => { try { if (peer && peer.disconnected && !peer.destroyed) peer.reconnect(); } catch { /* next time */ } }, Math.min(20000, 2000 * ++retry)); } });
   peer.on('error', (e) => { if (e.type === 'peer-unavailable') { if (String(e.message).includes(ROOM)) { if (joining) joining.p2p = 2; return; } const c = cleanCode(String(e.message).split(PRE)[1]), l = N.links.get(c); if (l) { l.conn = null; gone(c, l); } return; } if (e.type === 'unavailable-id') { const p = peer; peer = null; p.destroy(); if (!N.srv) set('busy'); setTimeout(() => { if (running && !peer) { running = false; start(); } }, 15000); } else if (['network', 'server-error', 'socket-error'].includes(e.type)) status(); });
 }
-export function stop() { closeRoom(); running = false; const p = peer, w = ws; peer = null; ws = null; N.srv = false; if (p) p.destroy(); if (w) w.close(); N.links.clear(); }
+export function stop() { unqueue(); closeRoom(); running = false; const p = peer, w = ws; peer = null; ws = null; N.srv = false; if (p) p.destroy(); if (w) w.close(); N.links.clear(); }
 /** a new code means a new address */
 export function restart() { leave(); stop(); N.state = 'off'; start(); }
 /** a direct line: always tried without the server, with it only inside a party (the smaller code calls) */
 function open(c) {
+  if (N.party && N.party.pub && !friend(c)) return; // strangers never learn each other's address: everything goes through the server
   if (c === P.code || !peer || !peer.open) return; let l = N.links.get(c); if (l && (l.conn || Date.now() - l.tried < 40000 && l.srv)) return; if (up() && (!inParty(c) || c < P.code)) return;
   l = l || link(c); l.tried = Date.now(); const conn = peer.connect(PRE + c, { reliable: true, serialization: 'json' }); if (conn) wire(c, conn);
 }
@@ -116,17 +139,18 @@ function got(c, d, l) {
     case 'po': l.ping = Math.max(0, Math.round(performance.now() - d.s)); return;
     case 'fr': if (F) { send(c, { t: 'fo', ...me() }); return; } if (sent.has(c)) { befriend(c, d); send(c, { t: 'fo', ...me() }); return; } if (!asked.has(c) || Date.now() - asked.get(c).at > 20000) { asked.set(c, { ...card(d), at: Date.now() }); fire('ask', c, card(d)); } return;
     case 'fo': if (sent.has(c)) { sent.delete(c); befriend(c, d); fire('friend', c); } return;
-    case 'pt': { if (c !== d.lead || !(N.want === c || (N.party && N.party.lead === c) || (N.party && inParty(c)))) return; const m = (Array.isArray(d.m) ? d.m : []).slice(0, MAX).map((q) => ({ pid: cleanCode(q.pid), ...card(q) })); if (!m.some((q) => q.pid === P.code)) { if (N.party) { N.party = null; hush(); fire('kicked'); fire('change'); } return; } N.want = null; joining = null; N.party = { lead: c, mode: modeOf(d.mode).id, m }; who(); m.forEach((q) => open(q.pid)); if (N.mic) dial(); fire('change'); return; }
+    case 'pt': { if (c !== d.lead || !(N.want === c || (N.party && N.party.lead === c) || (N.party && inParty(c)))) return; const was = N.party && N.party.pub ? { pub: true, id: N.party.id, go: N.party.go, ready: N.party.ready } : {}, m = (Array.isArray(d.m) ? d.m : []).slice(0, was.pub ? MANY : MAX).map((q) => ({ pid: cleanCode(q.pid), ...card(q) })); if (!m.some((q) => q.pid === P.code)) { if (N.party) { N.party = null; hush(); fire('kicked'); fire('change'); } return; } N.want = null; joining = null; N.party = { ...was, lead: c, mode: modeOf(d.mode).id, m }; who(); m.forEach((q) => open(q.pid)); if (N.mic) dial(); fire('change'); return; }
   }
   const mate = inParty(c); if (!F && !mate) return; // strangers can only ask to be friends
   switch (d.t) {
     case 'iv': N.invites.set(c, Date.now()); fire('invite', c, l.nick || F?.nick, modeOf(d.mode).id, d.n | 0); return;
     case 'no': fire('refused', c); return;
-    case 'jn': if (!N.out || !N.out.has(c) || Date.now() - N.out.get(c) > 90000) return; N.out.delete(c); if (!N.party) N.party = { lead: P.code, mode: N.mode || 'br', m: [me()] }; if (N.party.lead !== P.code) return; if (N.party.m.length >= MAX) { send(c, { t: 'fu' }); return; } if (!inParty(c)) N.party.m.push({ pid: c, ...card(l) }); share(); if (N.mic) dial(); fire('joined', c); return;
+    case 'jn': if ((N.party && N.party.pub) || !N.out || !N.out.has(c) || Date.now() - N.out.get(c) > 90000) return; N.out.delete(c); if (!N.party) N.party = { lead: P.code, mode: N.mode || 'br', m: [me()] }; if (N.party.lead !== P.code) return; if (N.party.m.length >= MAX) { send(c, { t: 'fu' }); return; } if (!inParty(c)) N.party.m.push({ pid: c, ...card(l) }); share(); if (N.mic) dial(); fire('joined', c); return;
     case 'lv': if (mate) drop(c); fire('change'); return;
     case 'ct': { const x = cleanText(d.x); if (!x) return; const to = d.dm ? c : 'party'; if (!d.dm && !mate) return; add(to, l.nick || F?.nick || c, x, false); return; }
     case 'mi': N.talk.set(c, { ...(N.talk.get(c) || {}), on: !!d.on }); if (!d.on) deaf(c); fire('change'); return;
-    case 'go': if (mate && N.party.lead === c) fire('go', d.o || {}); return;
+    case 'go': if (mate && N.party.lead === c) { N.party.go = true; fire('go', d.o || {}); } return;
+    case 'rd': if (mate && N.party.pub && d.id === N.party.id) N.party.ready.add(c); return;
     case 'g': if (mate) fire('game', c, d); return;
     case 'au': if (mate) play(c, d.a); return;
   }
@@ -138,8 +162,8 @@ export const answer = (c, yes) => { const d = asked.get(c); asked.delete(c); if 
 export function unfriend(c) { P.friends = P.friends.filter((f) => f.code !== c); save(); if (!inParty(c)) { const l = N.links.get(c); N.links.delete(c); if (l && l.conn) l.conn.close(); } fire('change'); }
 // ---- party
 export function invite(c) { if (!isLead()) return 'Faqat guruh boshlig‘i taklif qila oladi'; if (N.party && N.party.m.length >= MAX) return 'Guruhda 4 kishi bor, joy yo‘q'; (N.out = N.out || new Map()).set(c, Date.now()); return send(c, { t: 'iv', mode: N.mode || 'br', n: N.party ? N.party.m.length : 1 }) ? '' : 'Do‘stingiz hozir o‘yinda emas'; }
-export function accept(c, yes) { N.invites.delete(c); if (!yes) return send(c, { t: 'no' }); leave(); N.want = c; send(c, { t: 'jn' }); }
-export function leave() { N.want = null; if (!N.party) return; cast({ t: 'lv' }); N.party = null; hush(); fire('change'); }
+export function accept(c, yes) { N.invites.delete(c); if (!yes) return send(c, { t: 'no' }); unqueue(); leave(); N.want = c; send(c, { t: 'jn' }); }
+export function leave() { N.want = null; if (!N.party) return; cast({ t: 'lv' }); const p = N.party; N.party = null; if (p.pub) for (const q of p.m) if (!friend(q.pid)) N.links.delete(q.pid); hush(); fire('change'); }
 export function kick(c) { if (!N.party || !isLead()) return; const rest = N.party.m.filter((q) => q.pid !== c); send(c, { t: 'pt', lead: P.code, mode: 'br', m: rest }); N.party.m = rest; deaf(c); if (rest.length < 2) N.party = null; else share(); fire('change'); }
 export function setMode(m) { N.mode = m; if (N.party && isLead()) { N.party.mode = m; share(); } }
 /** nickname, fighter or place changed */
