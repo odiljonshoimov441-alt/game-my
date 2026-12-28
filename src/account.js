@@ -1,5 +1,5 @@
 // Elements: Battle - the game server: where it is, and the player's saved account.
-import { P, pack, adopt, onSave, save, cleanKey } from './profile.js';
+import { P, pack, adopt, forget, onSave, save, cleanKey } from './profile.js';
 import { useRules, cleanRules } from './maps.js';
 import { params } from './engine.js';
 /** base: address of the server, '' while unknown. google: client id for Google sign-in. */
@@ -25,6 +25,8 @@ const why = (e) => WHY[e] || 'Serverda xato, birozdan keyin urinib ko‘ring';
 export async function login(text) { const key = cleanKey(text); if (key.length !== 20) return 'Hisob kaliti 20 ta belgidan iborat'; const r = await api('/api/login', { key }); if (!r.uid) return why(r.err); adopt(r.uid, key, r.profile); P.creator = !!r.creator; save(true); return ''; }
 /** returns { err } or { old }: old means a saved player came back */
 export async function google(credential) { const r = await api('/api/google', { credential, uid: P.code, key: P.key, profile: pack() }); if (!r.uid) return { err: why(r.err) }; adopt(r.uid, r.key, r.profile, r.name); if (r.old) { P.creator = !!r.creator; save(true); } push(); return { old: !!r.old }; }
+/** leaves this account; it is stored on the server first, so the key can always bring it back */
+export async function leave() { const r = await api('/api/save', { uid: P.code, key: P.key, profile: pack() }); if (r.err) return why(r.err); clearTimeout(t); dirty = false; forget(); return ''; }
 export const showKey = (k) => k.replace(/(.{4})(?=.)/g, '$1-');
 
 // ------------------------------------------------ creators

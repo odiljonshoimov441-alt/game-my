@@ -22,6 +22,9 @@ Chat: Enter. Mikrofon: V. Joyni belgilash: G. Harakatlar: T.
 - Kalitni hech kimga bermang: kim bilsa, hisobingizga kira oladi.
 - Google yoqilgandan keyin kalit o'rniga Google bilan kirish mumkin.
 
+## Hisobdan chiqish
+Profil oynasida "Hisobdan chiqish"ni bosing. Avval kalitdan nusxa oling: Google ulanmagan bo'lsa, hisobga faqat shu kalit bilan qaytasiz.
+
 ## Google'ni yoqish
 1. https://console.cloud.google.com da loyiha oching va "OAuth client ID" yarating, turi "Web application".
 2. "Authorized JavaScript origins" ga sayt manzilini yozing, oxirida / belgisi bo'lmasin.

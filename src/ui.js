@@ -1,6 +1,6 @@
 // Elements: Battle - menus around the game: friends, invitations, chat, profile, settings.
 import { MODES, modeOf } from './modes.js';
-import { A, find, login, google as googleIn, showKey, cleanCreator, CREATOR_NICK } from './account.js';
+import { A, find, login, google as googleIn, showKey, leave, cleanCreator, CREATOR_NICK } from './account.js';
 import { P, save, cleanKey, DEF, GOALS, accLevel, rankOf, cleanName, cleanCode } from './profile.js';
 import * as net from './net.js';
 import { ELNAME, ELCOL } from './elements.js';
@@ -48,7 +48,7 @@ function drawChat() {
 function flash(to, who, x, mine) { drawChat(); if (mine || $('chat').classList.contains('open')) return; const r = el('div', 'fly'); r.append(el('b', '', who + (to === 'party' ? '' : ' (shaxsiy)') + ': '), document.createTextNode(x)); $('chatfly').append(r); while ($('chatfly').children.length > 5) $('chatfly').firstChild.remove(); setTimeout(() => r.remove(), 8000); if (to !== 'party') tab = to; api.sound('ui'); }
 // ------------------------------------------------ windows
 export function show(name) { win = name; $('win').classList.toggle('show', !!name); const b = $('winbody'); b.textContent = ''; if (name) (WINS[name])(b); }
-const WINS = { profile, settings, nick: firstNick }; let tryCode = async () => false;
+const WINS = { profile, settings, nick: firstNick, leave: leaving }; let tryCode = async () => false;
 export const addWin = (name, f) => { WINS[name] = f; }, onCode = (f) => { tryCode = f; };
 /** a nickname box also takes the creator's code; returns the reason why a name cannot be used */
 const codeLike = (t) => cleanCreator(t).length === 16 && /^[A-Z0-9\s-]+$/.test(t.trim()), nickBad = (n) => (n.toLowerCase() === CREATOR_NICK && !P.creator ? 'Bu nik yaratuvchi uchun band' : '');
@@ -60,7 +60,7 @@ function firstNick(b) {
 function profile(b) {
   const a = accLevel(), s = P.stats, h = el('div', 'phead'); h.append(el('div', 'plv', a.l)); const t = el('div', 'fn'), i = field(P.nick, 24, 'Nikingiz'); const keep = async () => { if (codeLike(i.value)) { if (!(await tryCode(i.value))) note('Bu kod noto‘g‘ri', [], 4); return; } const n = cleanName(i.value); if (nickBad(n)) { i.value = P.nick; return note(nickBad(n), [], 5); } if (n.length >= 2 && n !== P.nick) { P.nick = n; save(); net.refresh(); draw(); note('Nik saqlandi', [], 2); } }; i.addEventListener('change', keep); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
   const bar = el('div', 'xb'), fill = el('i'); fill.style.width = a.x / a.need * 100 + '%'; bar.append(fill); t.append(i, el('small', '', `${rankOf(a.l)} · ${a.x}/${a.need} tajriba`), bar); h.append(t); b.append(el('h3', '', 'Profil'), h);
-  const c = el('div', 'coderow'); c.append(el('span', '', 'Sizning UID: '), el('b', '', P.code), btn('Nusxa olish', () => copy(P.code))); b.append(c, accountBox());
+  const c = el('div', 'coderow'); c.append(el('span', '', 'Sizning UID: '), el('b', '', P.code), btn('Nusxa olish', () => copy(P.code))); b.append(c, accountBox(), btn('Hisobdan chiqish', () => show('leave'), 'wide'));
   const g = el('div', 'stats'), pc = (x, y) => (y ? Math.round(x / y * 100) + '%' : '0%'); for (const [n, v] of [['Janglar', s.games], ['G‘alabalar', s.wins], ['G‘alaba ulushi', pc(s.wins, s.games)], ['Yengilgan raqiblar', s.kills], ['Eng ko‘p (bitta jangda)', s.best], ['Maxluqlar', s.mons], ['Eng uzoq to‘lqin', s.wave], ['1 ga 1 g‘alabalar', `${s.duelWins}/${s.duels}`], ['Jamoa g‘alabalari', s.teamWins], ['O‘yin vaqti', Math.round(s.time / 60) + ' daq']]) { const d = el('div'); d.append(el('span', '', n), el('b', '', v)); g.append(d); } b.append(g, el('h4', '', `Yutuqlar: ${P.done.length}/${GOALS.length}`));
   const q = el('div', 'goals'); for (const [id, n, d, f, need] of GOALS) { const r = el('div', P.done.includes(id) ? 'ok' : ''); r.append(el('b', '', (P.done.includes(id) ? '✓ ' : '') + n), el('small', '', `${d} (${Math.min(need, f(s))}/${need})`)); q.append(r); } b.append(q);
 }
@@ -68,6 +68,11 @@ const inviteText = (code) => `Elements Battle o‘ynaymizmi? ${/^https?:/.test(l
 export const copy = (x, msg) => { const done = () => note(msg || 'Nusxa olindi: ' + x, [], 2.5); const old = () => { const i = el('input'); i.value = x; document.body.append(i); i.select(); document.execCommand('copy'); i.remove(); done(); }; if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(x).then(done, old); else old(); };
 // ---- the account: Google, or a secret key that opens the same player on another computer
 function changed(text) { net.restart(); api.account(); draw(); show(''); note(text, [], 6); if (!P.nick) show('nick'); }
+function leaving(b) {
+  const k = showKey(P.key), out = btn('Hisobdan chiqish', async () => { out.disabled = true; const e = await leave(); out.disabled = false; if (e) return note(`Hisob saqlanmadi, shuning uchun chiqilmadi. ${e}`, [], 7); changed('Hisobdan chiqdingiz. Yangi nik yozing yoki boshqa hisobni oching'); }, 'red wide');
+  b.append(el('h3', '', 'Hisobdan chiqasizmi?'), el('p', 'hintp', P.google ? 'Bu hisob Google bilan bog‘langan. Keyin shu Google bilan yoki quyidagi kalit bilan qaytasiz.' : 'Avval kalitni saqlab qo‘ying. Bu hisobga faqat shu kalit bilan qaytasiz.'));
+  const r = el('div', 'row wrap'); r.append(el('code', '', k), btn('Kalitdan nusxa olish', () => copy(k, 'Hisob kalitidan nusxa olindi'), 'gold')); b.append(r, el('p', 'hintp', 'Daraja, yutuqlar va do‘stlar hisobda saqlanib qoladi.'), out, btn('Qolish', () => show('profile'), 'wide'));
+}
 function accountBox(first) {
   const d = el('div', 'acc'); d.append(el('h4', '', first ? 'Eski hisobingiz bormi?' : 'Hisob'));
   const g = el('div', 'row'); d.append(g); if (P.google && !first) g.append(el('span', 'ok2', `✓ Google bilan bog‘langan: ${P.google.name}. Boshqa kompyuterda ham shu Google bilan kiring.`));

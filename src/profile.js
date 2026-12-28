@@ -24,6 +24,8 @@ export function adopt(uid, key, d, name) {
     if (newer) { P.nick = cleanName(d.nick) || (same ? old.nick : ''); if (['fire', 'water', 'earth', 'air'].includes(d.el)) P.el = d.el; P.xp = Math.max(0, +d.xp || 0); for (const k in f.stats) P.stats[k] = Math.max(0, +(d.stats || {})[k] || 0); P.done = (Array.isArray(d.done) ? d.done : []).map(String); P.set = { ...DEF, ...(d.set || {}) }; } P.friends = fr.map((q) => ({ code: cleanCode(q.code), nick: cleanName(q.nick), el: q.el, lvl: q.lvl | 0 })); if (d.google) P.google = { name: cleanName(d.google.name) }; }
   if (name !== undefined) P.google = { name: cleanName(name) || 'Google' }; if (!P.nick && name) P.nick = cleanName(name); save(true);
 }
+/** forgets the player on this browser and starts a new one; the settings of this computer stay */
+export function forget() { const set = P.set; Object.assign(P, fresh(), { set }); save(true); }
 // account level and rank
 export const accLevel = (xp = P.xp) => { let l = 1, need = 200, x = xp; while (x >= need) { x -= need; l++; need = 200 + (l - 1) * 80; } return { l, x: Math.floor(x), need }; };
 const RANKS = [[1, 'Yangi jangchi'], [3, 'Shogird'], [6, 'Jangchi'], [10, 'Usta'], [15, 'Katta usta'], [22, 'Unsur sohibi'], [30, 'Afsona']];
