@@ -105,7 +105,7 @@ export class Particles {
 
 // ---- input: keys by position, mouse buttons as Mouse0 / Mouse2, wheel, pointer lock mouse-look -----
 export const input = {
-  down: new Set(), hit: new Set(), dx: 0, dy: 0, wheel: 0, hadLock: false, locked: false, noLock: false,
+  down: new Set(), hit: new Set(), dx: 0, dy: 0, wheel: 0, hadLock: false, locked: false, noLock: false, free: false, // free: the mouse is a pointer, not a camera
   pressed(c) { return this.hit.has(c); }, held(c) { return this.down.has(c); },
   endStep() { this.hit.clear(); },
 };
@@ -118,7 +118,7 @@ export function installInput(canvas) {
   addEventListener('keyup', (e) => input.down.delete(e.code));
   addEventListener('blur', () => input.down.clear());
   canvas.addEventListener('pointerdown', (e) => {
-    audio.start(); const c = 'Mouse' + (e.button === 2 ? 2 : 0);
+    audio.start(); if (input.free) return; const c = 'Mouse' + (e.button === 2 ? 2 : 0);
     input.down.add(c); input.hit.add(c);
     if (!input.locked && canvas.requestPointerLock) { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { input.noLock = true; }); } catch (_) { input.noLock = true; } }
   });
@@ -127,7 +127,7 @@ export function installInput(canvas) {
   // without pointer lock (embedded page), dragging the mouse turns the camera; arrow keys always do
   addEventListener('mousemove', (e) => { if (input.locked || (input.noLock && e.buttons)) { input.dx += e.movementX; input.dy += e.movementY; } });
   document.addEventListener('pointerlockerror', () => { input.noLock = true; });
-  addEventListener('wheel', (e) => { if (e.target && e.target.closest && e.target.closest('#chat,#win,#side')) return; input.wheel += Math.sign(e.deltaY); }, { passive: true });
+  addEventListener('wheel', (e) => { if (e.target && e.target.closest && e.target.closest('#chat,#win,#side,#edtools,#edset,#adm')) return; input.wheel += Math.sign(e.deltaY); }, { passive: true });
   document.addEventListener('pointerlockchange', () => {
     input.locked = document.pointerLockElement === canvas; if (input.locked) input.hadLock = true;
   });

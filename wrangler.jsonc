@@ -1,0 +1,11 @@
+{
+  // Cloudflare: o'yin sayti (sayt papkasi) va o'yin serveri (server/worker.js) birga joylanadi
+  "name": "game-my",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./sayt" },
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
+  // Google bilan kirish uchun: Client ID ni shu yerga yozing (DOSTLAR.md da qadamlari bor)
+  "vars": { "GOOGLE_ID": "" }
+}

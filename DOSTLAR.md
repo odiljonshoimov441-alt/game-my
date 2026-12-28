@@ -1,26 +1,43 @@
 # Do'stlar bilan o'ynash
 
-Ikkalangizda o'yinning bir xil, yangi nusxasi bo'lishi kerak (fayl yoki havola). Chrome yoki Edge, internet kerak.
+Eng ishonchli yo'l: ikkalangiz ham o'yin **saytini** oching (Chrome yoki Edge). Eski fayl bilan yangi sayt bir-birini topmaydi.
 
-## Lobbi kodi (eng oson)
-1. Siz "Lobbi ochish"ni bosing. 6 belgili kod chiqadi.
-2. Kodni do'stingizga yuboring (Telegram va hokazo).
-3. Do'stingiz "Lobbi kodi" joyiga yozib, "Kirish"ni bosadi. U lobbingizda yoningizda turadi.
-4. "Katta zona" yoki "1v1"ni tanlab, o'yinni boshlang. 4 kishigacha, 1v1 da aynan 2 kishi.
+## Saytni joylash (bir marta)
+1. WebStorm'da hamma o'zgarishni commit qilib, push qiling.
+2. Cloudflare loyihasida "Build command" bo'sh qoladi, "Deploy command" `npx wrangler deploy`.
+3. Deploy tugagach manzil chiqadi, oxiri `workers.dev` bo'ladi. O'yin shu manzilda.
 
-## Do'stlar ro'yxati (UID)
-Har o'yinchining o'z UID si bor. Do'stingiz UID sini "Do'st UID" joyiga yozib "Qo'shish"ni bosing, u "Qabul qilish"ni bosadi.
-Keyin uni kodsiz, "Taklif" tugmasi bilan chaqirasiz.
+Shundan keyin har push'da sayt o'zi yangilanadi.
 
-Chat: Enter. Mikrofon: V. Joyni belgilash: G. Harakatlar: 5, 6, 7, 8.
+## Lobbi kodi
+1. "Lobbi ochish va kod olish"ni bosing. 6 belgili kod chiqadi.
+2. Kodni yoki "Taklif matni"ni do'stingizga yuboring. Matndagi havolani ochsa, o'zi lobbingizga kiradi.
+3. Yoki do'stingiz kodni yozib, "Kirish"ni bosadi.
+4. Rejimni guruh boshlig'i tanlaydi va o'yinni boshlaydi. 4 kishigacha, "1 ga 1"da aynan 2 kishi.
+
+Chat: Enter. Mikrofon: V. Joyni belgilash: G. Harakatlar: T.
+
+## Eski hisobga qaytish
+- Profil ichida "Hisob kaliti" bor. Uni saqlab qo'ying. Boshqa kompyuterda shu kalitni yozib, "Hisobni ochish"ni bosasiz.
+- Kalitni hech kimga bermang: kim bilsa, hisobingizga kira oladi.
+- Google yoqilgandan keyin kalit o'rniga Google bilan kirish mumkin.
+
+## Google'ni yoqish
+1. https://console.cloud.google.com da loyiha oching va "OAuth client ID" yarating, turi "Web application".
+2. "Authorized JavaScript origins" ga sayt manzilini yozing, oxirida / belgisi bo'lmasin.
+3. Olingan Client ID ni `wrangler.jsonc` dagi `GOOGLE_ID` qo'shtirnog'i ichiga yozing va push qiling.
+
+Client ID maxfiy emas. "Client secret" kerak emas, uni hech kimga bermang.
+
+## Yaratuvchi bo'limi
+1. O'yin boshida nik so'ralganda nik o'rniga yaratuvchi kodini yozing. Nikingiz bor bo'lsa, Profil ichidagi nik joyiga yozasiz.
+2. Keyin nik so'raladi. `shoimovvv` deb yozing. "Siz yaratuvchi bo'limidasiz" degan oyna ochiladi.
+3. Lobbida yuqorida "Yaratuvchi" tugmasi paydo bo'ladi. U yerda workspace, xaritalaringiz va hamma uchun o'yin sozlamalari bor.
+4. Workspace'da narsani tanlab, yerga bosasiz. "Hammaga ko'rinsin"ni belgilab "Saqlash"ni bossangiz, xarita "Yaratilgan xaritalar" rejimida hammaga chiqadi.
+5. Jangda R istagan payt Avatar qiladi, B esa yaratuvchi kuchlarini ochadi.
+
+Kodni hech kimga bermang va GitHub'ga yozmang. Kodni bilgan odam ham yaratuvchi bo'la oladi.
 
 ## Ulanmasa
-Kompyuterlar bir-biriga to'g'ridan-to'g'ri ulanadi. Bir-birini topish uchun bepul PeerJS xizmati ishlatiladi.
-Ba'zi maktab, ish yoki mobil tarmoqlar bunga yo'l qo'ymasligi mumkin. Unda boshqa Wi-Fi yoki internetni sinab ko'ring.
-
-## Google bilan kirish (hali yoqilmagan)
-1. O'yin https manzilga joylanishi kerak. Oddiy fayldan ochilganda Google ishlamaydi.
-2. https://console.cloud.google.com da loyiha oching, "OAuth client ID", turi "Web application" ni yarating.
-3. "Authorized JavaScript origins" ga o'yin manzilini yozing.
-4. Olingan Client ID ni shu papkada `google.txt` fayliga yozing va `node build.mjs` ni ishga tushiring.
-Client ID maxfiy emas. "Client secret" kerak emas, uni hech kimga bermang.
+- Lobbi oynasida "Onlayn" yozuvi turganini tekshiring.
+- Ikkalangiz ham sahifani yangilang (Ctrl+F5).

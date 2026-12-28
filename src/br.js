@@ -2,7 +2,7 @@
 import { THREE, CHEAP, params, tune, setSeed, rng, rr, clamp, lerp, angLerp, angDiff, fx, fr, createRenderer, glow, Particles, audio, input, installInput } from './engine.js';
 import { EL, ELNAME, ELCOL, ELDEF, ELJUMP, SUPER, LEVELS, BEAST } from './elements.js';
 import { createFx } from './fx.js';
-import { buildWorld, renderMapImage, H, resolve, solidAt, dyn, lootPts, SITES, ISL, ARENA, MAP_SPAN, WATER, stepAt } from './world.js';
+import { openWorld, hasWorld, loadMap, WORLD, BIG, LAKES, H, resolve, solidAt, dyn, lootPts, SITES, ISL, ARENA, MAP_SPAN, WATER, stepAt } from './world.js';
 import { loadModels, lib } from './models.js';
 import { makeChar } from './chars.js';
 import { makeBeast } from './beasts.js';
@@ -12,6 +12,11 @@ import { initShots, shotMesh, stone, tornado, scorch, waveMesh, comet, cracks, c
 import { P, save, addMatch, cleanName } from './profile.js';
 import * as net from './net.js';
 import * as ui from './ui.js';
+import { MODES, modeOf } from './modes.js';
+import { A, find } from './account.js';
+import { cleanMap, mapMode, cleanRules, useRules, BEASTS } from './maps.js';
+import { makeEditor } from './editor.js';
+import { initCreator } from './creator.js';
 import { MOVES, EMOTES } from './chars.js';
 const { N } = net;
 import { Sprites, Debris, KIND } from './sprites.js';
@@ -21,7 +26,9 @@ const V3 = () => new G.Vector3();
 const canvas = $('c'), renderer = createRenderer(canvas), scene = new G.Scene(), camera = new G.PerspectiveCamera(70, 1, 0.3, 2500);
 installInput(canvas);
 const glowP = new Particles(scene, 5000, true), solidP = new Particles(scene, 1200, false), SP = new Sprites(scene), FX = createFx(scene, glowP, solidP, SP); let debris = null;
-let world = null, mapImg = null, ready = false;
+let world = null, isle = null, mapImg = null, ready = false;
+/** changes the island; the second one is built when it is first needed */
+function enterWorld(kind) { isle = openWorld(kind, scene, renderer); world = isle.world; mapImg = isle.map; }
 
 const ICON = {
   fire: '<path d="M12 2c.8 3.8 5.2 6 5.2 11a5.2 5.2 0 0 1-10.4 0c0-2 .9-3.6 2.2-4.8.1 1.9 1 2.900 2 3.100-.6-3.200-.4-6 1-9.300z"/>',
@@ -32,18 +39,18 @@ const ICON = {
 ICON.poison = '<path d="M12 3a7 7 0 0 0-7 7c0 2.600 1.300 4.300 3 5.400V19h8v-3.600c1.700-1.100 3-2.800 3-5.400a7 7 0 0 0-7-7z"/>';
 const icon = (el, sz = 24) => `<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" style="color:${hex(ELCOL[el])};fill:${hex(ELCOL[el])}">${ICON[el]}</svg>`;
 const ABIL = { fire: 'Olov maydoni', water: 'Shifo pufagi', earth: 'Tosh devor', air: 'Quyun' };
-const NAMES = ['Sardor', 'Jasur', 'Kamola', 'Bekzod', 'Nodira', 'Temur', 'Aziz', 'Lola', 'Sherali', 'Dilnoza', 'Ulugbek', 'Zarina', 'Farrux', 'Malika', 'Otabek', 'Gulnora', 'Rustam', 'Madina', 'Islom', 'Shahzoda', 'Anvar', 'Sevara', 'Davron', 'Nilufar', 'Jahon', 'Umida', 'Bobur', 'Feruza', 'Kamron', 'Ozoda', 'Ibrohim', 'Xurshid', 'Mohira', 'Sarvar', 'Barno', 'Doniyor', 'Laylo', 'Asad', 'Zuhra', 'Mirzo', 'Robiya', 'Shoxrux', 'Iroda', 'Behruz', 'Komila', 'Diyor', 'Munisa', 'Sanjar', 'Dildora', 'Akmal', 'Yulduz', 'Javohir', 'Nargiza', 'Elyor'];
-const ZONES = [{ r: 380, wait: 45, shrink: 40, dmg: 1.5 }, { r: 240, wait: 35, shrink: 35, dmg: 3 }, { r: 140, wait: 30, shrink: 30, dmg: 5 }, { r: 70, wait: 25, shrink: 25, dmg: 8 }, { r: 22, wait: 20, shrink: 25, dmg: 12 }, { r: 2, wait: 15, shrink: 30, dmg: 16 }];
+const NAMES = ['Sardor', 'Jasur', 'Kamola', 'Bekzod', 'Nodira', 'Temur', 'Aziz', 'Lola', 'Sherali', 'Dilnoza', 'Ulugbek', 'Zarina', 'Farrux', 'Malika', 'Otabek', 'Gulnora', 'Rustam', 'Madina', 'Islom', 'Shahzoda', 'Anvar', 'Sevara', 'Davron', 'Nilufar', 'Jahon', 'Umida', 'Bobur', 'Feruza', 'Kamron', 'Ozoda', 'Ibrohim', 'Xurshid', 'Mohira', 'Sarvar', 'Barno', 'Doniyor', 'Laylo', 'Asad', 'Zuhra', 'Mirzo', 'Robiya', 'Shoxrux', 'Iroda', 'Behruz', 'Komila', 'Diyor', 'Munisa', 'Sanjar', 'Dildora', 'Akmal', 'Yulduz', 'Javohir', 'Nargiza', 'Elyor', 'Azamat', 'Bahrom', 'Charos', 'Dostonbek', 'Eldor', 'Fotima', 'Gavhar', 'Hasan', 'Husan', 'Ilhom', 'Jamshid', 'Kumush', 'Lazizbek', 'Maftuna', 'Nurbek', 'Oybek', 'Parizod', 'Qodir', 'Ravshan', 'Sitora', 'Tohir', 'Ulmas', 'Vali', 'Xolida', 'Yoqub', 'Zafar', 'Abror', 'Botir', 'Dilshod', 'Erkin', 'Farida', 'Gulbahor', 'Hamid', 'Ikrom', 'Jahongir', 'Kamol', 'Muqaddas', 'Navruz', 'Odil', 'Oydin', 'Po‘lat', 'Rayhon', 'Saodat', 'Shavkat', 'To‘lqin', 'Umar', 'Vohid', 'Yusuf', 'Ziyoda', 'G‘ayrat', 'Asal'];
+const zs = () => S.md.zones, zNow = () => zs()[Math.min(Z.i, zs().length - 1)], still = () => !zs(); // still: a mode whose circle never moves
 
 function playNow() {
-  if (!ready || S.scene !== 'lobby') return; const mode = N.party ? N.party.mode : S.lobbyMode || 'br'; if (!N.party) return begin({ mode });
+  if (!ready || S.scene !== 'lobby') return; const mode = N.party ? N.party.mode : S.lobbyMode || 'br'; const map = mode === 'map' ? S.map : null; if (mode === 'map' && !map) return ui.show('maps'); if (!N.party) return begin({ mode, map });
   if (!net.isLead()) return ui.note('O‘yinni guruh boshlig‘i boshlaydi', [], 3);
   if (mode === 'duel' && N.party.m.length !== 2) return ui.note('1v1 uchun guruhda aynan ikki kishi bo‘lishi kerak', [], 4);
   const busy = N.party.m.find((m) => m.pid !== P.code && (!net.online(m.pid) || N.links.get(m.pid).st === 'match')); if (busy) return ui.note(`${busy.nick} hali tayyor emas`, [], 3);
-  const o = { mode, seed: 1 + (Math.random() * 2e9 | 0), bots: +params.get('bots') || tune.bots, players: N.party.m.map((m) => (m.pid === P.code ? net.me() : m)).map((m) => ({ pid: m.pid, nick: m.nick, el: m.el })), hostPid: P.code }; net.go(o); begin({ ...o, host: true });
+  const o = { mode, map, rules: A.rules, seed: 1 + (Math.random() * 2e9 | 0), bots: modeOf(mode).bots ?? (+params.get('bots') || tune.bots), players: N.party.m.map((m) => (m.pid === P.code ? net.me() : m)).map((m) => ({ pid: m.pid, nick: m.nick, el: m.el })), hostPid: P.code }; net.go(o); begin({ ...o, host: true });
 }
 // ------------------------------------------------------------------ state ----------------------------
-const S = { scene: 'loading', t: 0, matchT: 0, alive: 0, kills: 0, place: 0, over: false, overT: 0, won: false, shake: 0, ads: false, hitT: 0, bannerT: 0, toastT: 0, vig: 0, bigMap: false, sprintOn: false, pick: 'fire' };
+const S = { md: MODES[0], scene: 'loading', t: 0, matchT: 0, alive: 0, kills: 0, place: 0, over: false, overT: 0, won: false, shake: 0, ads: false, hitT: 0, bannerT: 0, toastT: 0, vig: 0, bigMap: false, sprintOn: false, pick: 'fire' };
 const Z = { x: 0, z: 0, r: 620, sx: 0, sz: 0, sr: 620, tx: 0, tz: 0, tr: 380, i: 0, t: 0, state: 'wait' };
 const C = { yaw: 0, pitch: -0.12, dist: 4.2, shoulder: 0.85 };
 let units = [], mons = [], targets = [], me = null, projs = [], hazards = [], walls = [], pillars = [], loot = [], uid = 0;
@@ -72,7 +79,7 @@ function gainXp(u, n) {
   if (u.lvl >= LV.max) u.xp = 0;
 }
 /** the Avatar opens after more than ten defeated enemies (monsters count too), then again after six more */
-const score = (u) => u.kills + u.mkills, avPct = (u) => clamp((score(u) - u.avFrom) / (u.avNeed - u.avFrom) * 100, 0, 100);
+const score = (u) => u.kills + u.mkills, avPct = (u) => u.isPlayer && P.creator ? 100 : clamp((score(u) - u.avFrom) / (u.avNeed - u.avFrom) * 100, 0, 100);
 function newUnit(name, el, isPlayer, human = isPlayer) {
   const ch = makeChar(el, isPlayer || human ? 0 : uid + 1); scene.add(ch.root);
   return { id: ++uid, name, el, isPlayer, human, remote: false, pid: null, team: 0, q: [], ch, x: 0, y: 0, z: 0, ox: 0, oy: 0, oz: 0, vx: 0, vy: 0, vz: 0, yaw: 0, face: 0, hp: tune.hp, armor: 0, alive: true, kills: 0, energy: 100, idle: 1, fireCd: 0, abCd: 3, state: 'ground', onGround: true, jumps: 0, glide: 0, gliding: false, jetCd: 0, pillarCd: 0, burn: 0, burnBy: null, wet: 0, heal: 0, crouch: false, deadT: 0, lastHitBy: null, fallTop: 0, comet: null, avatar: 0, avRun: false, avFrom: 0, avNeed: tune.avatarKills + 1, own: el, els: [el], stolen: null, lvl: 1, xp: 0, mkills: 0, sw: 0, swTo: null, swCd: 0, supCd: 0, swim: false, slow: 0, step: 0, hurtT: 9, ai: { think: 0, tx: 0, tz: 0, foe: null, strafe: 1, stuck: 0, px: 0, pz: 0, seeT: 0, lootI: -1 } };
@@ -102,36 +109,94 @@ function placeLoot(x, z, kind, extra = {}) {
   scene.add(m); const l = { x, z, y, kind, mesh: m, taken: false, ...extra }; l.id = 'l' + lootId++; loot.push(l); return l;
 }
 let lootId = 0;
-function spawnLoot() { lootPts.forEach((p, i) => placeLoot(p.x, p.z, i % 7 === 0 ? 'core' : i % 2 ? 'armor' : 'heal')); }
+function spawnLoot() { lootPts.forEach((p, i) => placeLoot(p.x, p.z, p.k ? p.k : i % 7 === 0 ? 'core' : i % 2 ? 'armor' : 'heal')); }
 function landSpot() {
+  if (S.md.id === 'fast') { for (let k = 0; k < 40; k++) { const a = rng() * 6.28, d = Math.sqrt(rng()) * Z.r * 0.85, x = Z.x + Math.cos(a) * d, z = Z.z + Math.sin(a) * d; if (H(x, z) > 2) return [x, z]; } return [Z.x, Z.z]; }
   if (rng() < 0.5) { const s = SITES[(rng() * SITES.length) | 0], a = rng() * 6.28, d = rng() * s.r * 0.9; return [s.x + Math.cos(a) * d, s.z + Math.sin(a) * d]; }
   for (let k = 0; k < 20; k++) { const a = rng() * 6.28, d = Math.sqrt(rng()) * ISL * 0.75, x = Math.cos(a) * d, z = Math.sin(a) * d; if (H(x, z) > 2.5) return [x, z]; }
   return [0, 0];
 }
 /** o: { mode: 'br' | 'duel', skip, seed, bots, host, players: [{ pid, nick, el }] }. Every computer in a party builds the same match from the same seed. */
 function startMatch(o = {}) {
+  S.md = o.map ? mapMode(o.map) : modeOf(o.mode === 'map' ? 'br' : o.mode); const md = S.md, field = md.id === 'team' || md.id === 'wave' || md.id === 'free';
   const players = o.players || [{ pid: P.code, nick: P.nick, el: S.pick }], skip = !!o.skip, duel = o.mode === 'duel';
   setSeed(o.seed || +params.get('seed') || (params.has('manual') ? 7 : (Date.now() & 0x7fffffff)));
-  clearMatch(); uid = 0; lootId = 0; world.setWeather(params.get('weather') || 'clear', true); if (!duel) spawnLoot();
-  Object.assign(S, { mode: duel ? 'duel' : 'br', net: players.length > 1, host: o.host !== false, matchT: 0, kills: 0, place: 0, over: false, won: false, overT: 0, shake: 0, vig: 0, freeze: 0, spec: null, specT: 0, saved: false, vic: false, seed: o.seed || 1, mark: null, hostPid: o.hostPid || P.code });
-  Z.x = Z.z = Z.sx = Z.sz = 0; Z.r = Z.sr = 620; Z.i = 0; Z.t = 0; Z.state = 'wait'; if (!duel) nextZoneTarget();
+  clearMatch(); uid = 0; lootId = 0; world.setWeather(params.get('weather') || 'clear', true); if (md.map || (!duel && !field)) spawnLoot();
+  Object.assign(S, { mode: md.id, net: players.length > 1, host: o.host !== false, matchT: 0, kills: 0, place: 0, over: false, won: false, overT: 0, shake: 0, vig: 0, freeze: 0, spec: null, specT: 0, saved: false, vic: false, seed: o.seed || 1, mark: null, hostPid: o.hostPid || P.code });
+  Z.x = Z.z = Z.sx = Z.sz = 0; Z.r = Z.sr = md.start || 620; Z.i = 0; Z.t = 0; Z.state = 'wait';
+  if (md.id === 'fast' && !md.map) { const q = SITES[1 + (rng() * (SITES.length - 1) | 0)]; Z.x = Z.sx = q.x * 0.9; Z.z = Z.sz = q.z * 0.9; } if (field && md.map) Object.assign(Z, { tx: 0, tz: 0, r: md.map.zone, sr: md.map.zone, tr: md.map.zone }); else if (field) setField(md.id === 'team' ? 88 : 95); else if (!duel) nextZoneTarget();
   players.forEach((p, i) => {
-    const mine = p.pid === P.code, u = newUnit(p.nick || 'Siz', p.el, mine, true); u.pid = p.pid; u.remote = !mine; u.team = !duel && players.length > 1 ? 1 : 0; u.slot = i; units.push(u); if (mine) me = u;
-    u.state = duel ? 'ground' : 'drop'; u.x = -40 + (i % 2) * 6 * (i > 1 ? -1 : 1); u.z = 150 + (i > 1 ? 6 : 0); u.y = 430; u.yaw = u.face = Math.PI; if (!duel) u.comet = cometFor(u);
+    const mine = p.pid === P.code, u = newUnit(p.nick || 'Siz', p.el, mine, true); u.pid = p.pid; u.remote = !mine; u.team = field || (!duel && players.length > 1) ? 1 : 0; u.slot = i; units.push(u); if (mine) me = u;
+    u.state = duel || field ? 'ground' : 'drop'; u.x = -40 + (i % 2) * 6 * (i > 1 ? -1 : 1); u.z = 150 + (i > 1 ? 6 : 0); u.y = md.world === 'big' ? 620 : 430; u.yaw = u.face = Math.PI; if (md.id === 'fast') { u.x += Z.x + 40; u.z += Z.z - 150; u.y = 260; } if (!duel && !field) u.comet = cometFor(u);
   });
   C.yaw = Math.PI; C.pitch = -0.45;
   if (duel) {
     if (players.length < 2) { const b = newUnit(NAMES[(rng() * NAMES.length) | 0] + ' (bot)', EL[(rng() * 4) | 0], false); b.slot = 1; b.state = 'ground'; units.push(b); }
     Object.assign(DU, { n: 0, wins: units.map(() => 0), phase: '', t: 0 }); setScene('play'); duelRound(1, DU.wins); ev('start', { mode: 'duel' }); return;
   }
-  const n = (o.bots ?? (+params.get('bots') || tune.bots)) - (players.length - 1), names = NAMES.slice();
+  if (field) return startField();
+  const n = (o.bots ?? md.bots ?? (+params.get('bots') || tune.bots)) - (players.length - 1), names = NAMES.slice();
   for (let i = 0; i < n; i++) {
     const nm = names.splice((rng() * names.length) | 0, 1)[0] || 'Bot ' + i, u = newUnit(nm, EL[i % 4], false); u.remote = S.net && !S.host;
-    const [tx, tz] = landSpot(); u.ai.tx = tx; u.ai.tz = tz; u.state = 'drop'; u.x = tx + rr(-90, 90); u.z = tz + rr(-90, 90); u.y = rr(330, 520); u.armor = rng() < 0.3 ? 30 : 0; u.comet = cometFor(u); units.push(u);
+    const [tx, tz] = landSpot(); u.ai.tx = tx; u.ai.tz = tz; u.state = 'drop'; u.x = tx + rr(-90, 90); u.z = tz + rr(-90, 90); u.y = rr(330, 520); u.armor = rng() < 0.3 ? 30 : 0; u.comet = cometFor(u); units.push(u); if (md.id === 'fast') u.y = rr(200, 300);
   }
+  if (md.lvl) units.forEach((u) => { u.lvl = md.lvl; u.hp = LV.hp(u); });
   if (skip) { units.forEach((u) => { const [x, z] = u.human ? [30 + (u.slot || 0) * 2, 45] : [u.ai.tx, u.ai.tz]; u.x = x; u.z = z; u.y = floorAt(x, z); land(u, true); }); C.yaw = Math.PI; C.pitch = -0.1; }
-  if (S.host) spawnMonsters(); S.alive = units.length; setScene('play'); banner(me.state === 'drop' ? 'UNSUR KOMETASI' : 'JANG BOSHLANDI', me.state === 'drop' ? "WASD — yo'nalish · Shift — sho'ng'ish · M — xarita" : '', 3.5); ev('start', { mode: 'br' });
+  if (S.host) { spawnMonsters(); mapBeasts(); } S.alive = units.length; setScene('play'); banner(me.state === 'drop' ? 'UNSUR KOMETASI' : 'JANG BOSHLANDI', me.state === 'drop' ? "WASD — yo'nalish · Shift — sho'ng'ish · M — xarita" : '', 3.5); ev('start', { mode: md.id });
 }
+// ------------------------------------------------------------------ team battle and monster waves: one open field, a circle that stays, and falling is not the end ----
+const F = { sc: [0, 0], n: 0, phase: '', t: 0, left: 0 };
+/** an open, dry and fairly flat place */
+function setField(r) {
+  let best = [0, 60], bs = -1e9; for (let k = 0; k < 160; k++) { const a = rng() * 6.28, d = 60 + rng() * ISL * 0.45, x = Math.cos(a) * d, z = Math.sin(a) * d; let lo = 1e9, hi = -1e9, w = 0; for (let i = 0; i < 24; i++) { const b = i * 2.4, q = r * 0.9 * Math.sqrt(i / 24), px = x + Math.cos(b) * q, pz = z + Math.sin(b) * q, h = H(px, pz); lo = Math.min(lo, h); hi = Math.max(hi, h); if (solidAt(px, h + 1, pz)) w++; } const v = -(hi - lo) - w * 3 - (lo < 1.5 ? 60 : 0); if (v > bs) { bs = v; best = [x, z]; } }
+  Object.assign(Z, { x: best[0], z: best[1], sx: best[0], sz: best[1], tx: best[0], tz: best[1], r, sr: r, tr: r });
+}
+/** monsters a creator put on the map; only the host has them, the others hear about them */
+function mapBeasts() { if (S.md.map && S.mode !== 'wave') for (const [k, x, z] of S.md.map.objs) if (BEASTS.includes(k)) addMonster(k, x, z); }
+function fieldSpot(u, near = 0) {
+  if (S.md.map) { const c = S.mode === 'team' && u.team === 2 ? 'red' : 'blue', p = u.human || S.mode === 'team' ? S.md.map.objs.filter((o) => o[0] === c) : []; if (p.length) { const q = p[(rng() * p.length) | 0]; for (let k = 0; k < 12; k++) { const x = q[1] + rr(-3, 3), z = q[2] + rr(-3, 3); if (!solidAt(x, H(x, z) + 0.6, z)) return [x, z]; } return [q[1], q[2]]; } }
+  if (S.mode === 'free' && !u.human) { for (let k = 0; k < 40; k++) { const a = rng() * 6.28, d = Math.sqrt(rng()) * Z.r * 0.85, x = Z.x + Math.cos(a) * d, z = Z.z + Math.sin(a) * d, h = H(x, z); if (h > 0.5 && !solidAt(x, h + 0.6, z)) return [x, z]; } }
+  const a0 = S.mode === 'team' ? (u.team === 1 ? 0 : Math.PI) : 0; for (let k = 0; k < 40; k++) { const a = S.mode === 'team' ? a0 + rr(-0.6, 0.6) : rng() * 6.28, d = S.mode === 'team' ? rr(0.6, 0.85) * Z.r : near + rng() * 9, x = Z.x + Math.cos(a) * d, z = Z.z + Math.sin(a) * d, h = H(x, z); if (h > 0.5 && !solidAt(x, h + 0.6, z)) return [x, z]; } return [Z.x, Z.z]; }
+/** puts a fighter on the field, new or fallen */
+function rise(u, x, z) {
+  const y = floorAt(x, z), back = !u.alive; Object.assign(u, { x, z, ox: x, oz: z, y, oy: y, vx: 0, vy: 0, vz: 0, state: 'ground', alive: true, deadT: 0, armor: 25, energy: 100, burn: 0, poison: 0, wet: 0, slow: 0, heal: 0, avatar: 0, sw: 0, q: [], crouch: false, onGround: true, jumps: 0, landedAt: S.matchT - 8, lastHitBy: null, nt: null, fallTop: y, safe: S.matchT + 2 });
+  u.hp = LV.hp(u); u.face = u.yaw = Math.atan2(Z.x - x, Z.z - z); u.ch.root.rotation.y = u.face; u.ch.mv = null; u.ch.setEl(u.el); u.ai.foe = null; u.ai.tx = Z.x; u.ai.tz = Z.z; if (back) { S.alive++; FX.pillar(x, z, ELCOL[u.el], 12, 1.2, 0.8, y); FX.ring(x, z, 0.5, 4, ELCOL[u.el], 0.6, y + 0.2); }
+  if (u.isPlayer) { C.yaw = u.face; C.pitch = -0.08; S.spec = null; S.specT = 0; }
+}
+function startField() {
+  const md = S.md; Object.assign(F, { sc: [0, 0], n: 0, phase: 'rest', t: 0, left: 0 }); if (md.id === 'team') { const names = NAMES.slice(); for (const team of [1, 2]) while (units.filter((u) => u.team === team).length < md.size) { const u = newUnit(names.splice((rng() * names.length) | 0, 1)[0], EL[(rng() * 4) | 0], false); u.team = team; u.remote = S.net && !S.host; units.push(u); } }
+  if (md.id === 'free') { const names = NAMES.slice(); for (let i = 0; i < md.bots; i++) { const u = newUnit(names.splice((rng() * names.length) | 0, 1)[0], EL[i % 4], false); u.remote = S.net && !S.host; units.push(u); } }
+  for (const u of units) { u.lvl = md.lvl; const [x, z] = fieldSpot(u, 3); rise(u, x, z); } S.alive = units.length;
+  if (S.host) mapBeasts(); if (md.id === 'team' && !(md.map && loot.length)) for (let i = 0; i < 9; i++) { const a = rng() * 6.28, d = Math.sqrt(rng()) * Z.r * 0.7; placeLoot(Z.x + Math.cos(a) * d, Z.z + Math.sin(a) * d, ['heal', 'armor', 'core'][i % 3]); }
+  setScene('play'); banner(md.name.toUpperCase(), md.id === 'team' ? `Siz KO‘KLAR jamoasidasiz. ${md.goal} ochkogacha` : md.id === 'free' ? 'Erkin sayr. Yiqilsangiz 4 soniyada qaytasiz' : 'Birinchi to‘lqin 8 soniyadan keyin', 3.5); ev('start', { mode: md.id });
+}
+const mine = (u) => !u.remote; // this computer decides about the fighter
+function fieldTick(dt) {
+  const md = S.md, boss = !S.net || S.host;
+  if (md.id === 'team' || md.id === 'free') {
+    for (const u of units) if (!u.alive && mine(u) && !u.gone && u.deadT > 4) { const [x, z] = fieldSpot(u); rise(u, x, z); sendG('rs', { i: u.id, x: r2(x), z: r2(z) }); }
+    if (md.id === 'team' && boss && (F.sc[0] >= md.goal || F.sc[1] >= md.goal || S.matchT > md.limit)) { const w = F.sc[0] > F.sc[1] ? 1 : F.sc[1] > F.sc[0] ? 2 : 0; sendG('en', { w, v: F.sc }); fieldEnd(w); }
+    return;
+  }
+  F.t += dt; if (F.phase === 'rest') for (const u of units) if (!u.alive && mine(u) && !u.gone && u.deadT > 1.5) { const [x, z] = fieldSpot(u, 3); rise(u, x, z); sendG('rs', { i: u.id, x: r2(x), z: r2(z) }); }
+  if (!boss) return; if (F.phase === 'rest' && F.t > 8) return waveOut();
+  if (F.phase === 'fight') { const live = mons.filter((m) => m.alive); if (live.length !== F.left) { F.left = live.length; sendWave(); }
+    if (!live.length && F.t > 1) { if (F.n >= md.waves) { sendG('en', { w: 1, v: [F.n, 0] }); return fieldEnd(1); } Object.assign(F, { phase: 'rest', t: 0 }); const l = [], np = units.length; for (let i = 0; i < 2 + np; i++) { const a = i * 2.4 + F.n, d = 4 + i * 1.5; l.push([r2(Z.x + Math.cos(a) * d), r2(Z.z + Math.sin(a) * d), i < np ? 'heal' : i === np ? 'armor' : F.n % 3 ? 'core' : 'crate', EL[(rng() * 4) | 0]]); } sendWave(l); restLoot(l); restSay(); }
+    else if (F.t > 45 && (F.stir = (F.stir || 0) - dt) < 0) { F.stir = 8; for (const m of live) { const u = units.find((q) => q.alive); if (u && !units.some((q) => q.alive && Math.hypot(q.x - m.x, q.z - m.z) < 26)) { const [x, z] = ringSpot(26); m.x = m.ox = x; m.z = m.oz = z; m.y = H(x, z) + (m.d.fly || 0); } } } } // whoever got lost behind a rock comes closer
+}
+const sendWave = (l) => sendG('wv', { n: F.n, f: F.left, ph: F.phase, l: l || 0 });
+const restSay = () => { banner(`${F.n}-TO‘LQIN YENGILDI`, 'Narsalarni yig‘ing, keyingisi 8 soniyadan keyin', 3); audio.play('level', { vol: 0.5 }); }, waveSay = () => { banner(`${F.n}-TO‘LQIN`, F.n % 5 ? '' : 'Ulkan golem keldi!', 2.4); audio.play('roar', { vol: 0.45, rate: 0.8 }); };
+function restLoot(l) { l.forEach(([x, z, k, el], i) => { if (k !== 'crate' && !LOOTK[k]) return; placeLoot(n0(x), n0(z), k, k === 'crate' ? { el: EL.includes(el) ? el : 'fire', who: 'To‘lqin' } : {}).id = `w${F.n}_${i}`; }); }
+function ringSpot(r0) { for (let k = 0; k < 30; k++) { const a = rng() * 6.28, d = r0 + rng() * 14, x = Z.x + Math.cos(a) * d, z = Z.z + Math.sin(a) * d, h = H(x, z); if (h > 0.5 && !solidAt(x, h + 0.8, z)) return [x, z]; } return [Z.x + 30, Z.z]; }
+function waveOut() {
+  F.n++; F.phase = 'fight'; F.t = 0; const n = F.n, np = units.filter((u) => u.human && !u.gone).length, k = Math.min(24, Math.round((2 + n * 1.5) * (0.75 + 0.25 * np))), kinds = n < 2 ? ['wolf'] : n < 3 ? ['wolf', 'spider'] : n < 4 ? ['wolf', 'spider', 'golem'] : ['wolf', 'spider', 'wolf', 'golem', 'wyvern'];
+  for (let i = 0; i < k; i++) { const [x, z] = ringSpot(52), m = addMonster(kinds[i % kinds.length], x, z); m.hunt = true; m.hx = Z.x; m.hz = Z.z; m.hp = m.d.hp * (0.7 + 0.09 * n) * (0.8 + 0.2 * np); }
+  if (n % 5 === 0) { const [x, z] = ringSpot(50), m = addMonster('golem', x, z); m.hunt = true; m.hx = Z.x; m.hz = Z.z; giant(m); m.hp = m.d.hp * 4 * (0.6 + 0.4 * np) * (n / 5); }
+  F.left = mons.filter((m) => m.alive).length; waveSay(); sendWave();
+}
+function giant(m) { m.big = true; const q = m.d, up = (a) => (a ? { ...a, range: a.range * 1.6, dmg: a.dmg * 1.5 } : a); m.d = { ...q, name: 'Ulkan golem', r: q.r * 1.8, tall: q.tall * 1.8, speed: q.speed * 0.95, xp: q.xp * 4, melee: up(q.melee) }; m.name = 'Ulkan golem'; m.b.root.scale.setScalar(1.8); }
+function fieldEnd(w) { if (S.over) return; S.won = w === 1; S.draw = w === 0; S.place = S.won ? 1 : 2; S.over = true; S.overT = 0; audio.sfx(S.won ? 'win' : 'lose'); if (S.won) FX.pillar(me.x, me.z, 0xffe08a, 40, 3, 2, me.y); }
+const fieldText = () => { if (S.mode === 'free') return S.md.name; const left = Math.max(0, S.md.limit - S.matchT); return S.mode === 'team' ? `KO‘KLAR ${F.sc[0]}  :  ${F.sc[1]} QIZILLAR     ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}` : F.phase === 'rest' ? `${F.n + 1}/${S.md.waves}-to‘lqin ${Math.max(0, Math.ceil(8 - F.t))} soniyadan keyin` : `${F.n}/${S.md.waves}-to‘lqin     ${F.left} ta maxluq qoldi`; };
 // ------------------------------------------------------------------ duel: one against one, first to three rounds ----
 const DU = { n: 0, wins: [], phase: '', t: 0, need: 3 };
 function duelRound(n, wins) {
@@ -174,13 +239,15 @@ function affect(t, by, e) {
   if (by && by.remote && !rx) return; if (by && by !== t && by.team && by.team === t.team) return; if (t.remote) { const o = { i: t.id, by: by ? by.id : 0 }; for (const k in e) if (e[k]) o[k] = r2(e[k]); sendG('e', o); return; }
   if (e.burn) { t.burn = e.burn; t.burnBy = by; } if (e.wet) t.wet = Math.max(t.wet, e.wet); if (e.slow) t.slow = e.slow; if (e.poison) { t.poison = e.poison; t.poisonBy = by; } if (e.kx || e.kz) { t.vx += e.kx || 0; t.vz += e.kz || 0; } if (e.up && !t.isMon) { t.vy = e.up; t.onGround = false; }
 }
+/** a creator's powers in a match */
+const AD = { god: false, fly: false, fast: false, power: false, forever: false }, god = () => params.get('god') === '1' || (P.creator && AD.god);
 function damageUnit(t, dmg, by, el, head, raw) {
-  if (!t.alive || t.state === 'drop' || S.won || S.freeze > 0) return;
+  if (!t.alive || t.state === 'drop' || S.won || S.freeze > 0 || t.safe > S.matchT) return;
   if (by && by.isMon && t.isMon) return; if (by && by.remote && !rx) return; if (by && by !== t && by.team && by.team === t.team) return;
   if (!raw && by && !by.human && !by.isMon && by !== t) dmg *= t.isMon ? 0.8 : tune.botDmg;
-  if (!raw && by && !by.human && !by.isMon && !t.human && !t.isMon) dmg *= 0.35; // bots wear each other down slowly, so fifty last a while
+  if (!raw && by && !by.human && !by.isMon && !t.human && !t.isMon) dmg *= S.mode === 'team' ? 1.6 : Z.r < 150 ? 1 : 0.35; // bots wear each other down slowly, so fifty last a while
   if (by && !raw) dmg *= tune.dmgScale * (by.avatar > 0 ? 1.6 : 1) * (by.isMon ? (t.isPlayer ? 1 : 0.6) : LV.dmg(by)) * (head ? 1.5 : 1);
-  if (params.get('god') === '1' && t.isPlayer) dmg = 0;
+  if (t.isPlayer && god()) dmg = 0;
   t.hurtT = 0; if (by && by !== t && dmg > 2) { const b = t.isMon ? t.b : t.ch; b.flash = 1; }
   if (t.remote) { if (by && by.isPlayer) hitMark(t, dmg, head, el); if (by) sendG('d', { i: t.id, by: by.id, g: r2(dmg), el, h: head ? 1 : 0 }); return; }
   if (t.sw > 0 && by && by !== t && dmg > 0.5) cancelSwitch(t);
@@ -198,13 +265,13 @@ function kill(t, by) { if (!t.alive) return; sendG('k', { i: t.id, by: by && by 
 function fall(t, by) {
   t.alive = false; t.hp = 0; t.deadT = 0; const place = S.alive; S.alive--; const duel = S.mode === 'duel';
   if (by && by !== t) { by.kills++; if (by.isPlayer) { S.kills++; toast(`${t.name} safdan chiqdi!  ${S.kills} ta`, '#ffd24a'); audio.play('level', { vol: 0.2, rate: 1.5 }); } if (!by.isMon && !by.remote && !duel) { steal(by, t.own, t.name); gainXp(by, 40); checkAvatar(by); } }
-  feed(by && by !== t ? by : null, t);
-  FX.colorBurst(ELCOL[t.el], t.x, t.y + 1, t.z, 40, 7, 1, 0.4, 4); FX.burst(t.el, t.x, t.y + 1, t.z, 30, 6); if (!duel) { const c = placeLoot(t.x + 0.9, t.z + 0.5, 'crate', { el: t.own, who: t.name }); c.id = 'c' + t.id; }
+  feed(by && by !== t ? by : null, t); t.falls = (t.falls || 0) + 1; if (S.mode === 'team' && !t.gone && !S.over && (!S.net || S.host)) { F.sc[t.team === 1 ? 1 : 0]++; sendG('sc', { v: F.sc }); }
+  FX.colorBurst(ELCOL[t.el], t.x, t.y + 1, t.z, 40, 7, 1, 0.4, 4); FX.burst(t.el, t.x, t.y + 1, t.z, 30, 6); if (!duel) { const c = placeLoot(t.x + 0.9, t.z + 0.5, 'crate', { el: t.own, who: t.name }); c.id = 'c' + t.id + '_' + t.falls; }
   ev('kill', { who: t.name, by: by ? by.name : 'zona' });
   if (duel) { if (DU.phase === 'fight') { DU.phase = 'end'; DU.t = 0; const w = units.find((u) => u.alive); banner(w === me ? 'RAUND SIZNIKI!' : w ? 'RAUND RAQIBNIKI' : 'DURANG', '', 2.4); } return; }
   const mates = me.team ? units.filter((u) => u !== me && u.team === me.team && u.alive) : [];
-  if (t.isPlayer) { audio.sfx('lose'); if (mates.length) { S.specT = 2.4; toast('Do‘stingiz hali tirik! Uni kuzatyapsiz', '#ffd24a'); } }
-  if (S.over) return;
+  if (t.isPlayer && still()) { audio.sfx('lose'); S.specT = 2.4; toast(S.mode === 'team' || S.mode === 'free' ? '4 soniyadan keyin qaytasiz' : mates.length ? 'Keyingi to‘lqinda qaytasiz' : 'Yiqildingiz', '#ffd24a'); } else if (t.isPlayer) { audio.sfx('lose'); if (mates.length) { S.specT = 2.4; toast('Do‘stingiz hali tirik! Uni kuzatyapsiz', '#ffd24a'); } }
+  if (S.over || S.mode === 'team' || S.mode === 'free') return; if (S.mode === 'wave') { if (!units.some((u) => u.alive)) fieldEnd(2); return; }
   if (!me.alive && !mates.length) { S.place = place; S.over = true; S.overT = 0; }
   else if (!units.some((u) => u.alive && u !== me && !(me.team && u.team === me.team))) { S.place = 1; S.won = true; S.over = true; S.overT = 0; audio.sfx('win'); const v = viewed(); FX.pillar(v.x, v.z, 0xffe08a, 40, 3, 2, v.y); }
 }
@@ -458,11 +525,11 @@ function tickUnit(u, dt) {
   if (u.idle > 0.45) u.energy = Math.min(100, u.energy + tune.energyRegen * (u.avatar > 0 ? 3 : 1) * dt);
   if (u.heal > 0) { u.heal -= dt; u.hp = Math.min(LV.hp(u), u.hp + 11 * dt); if (fx() < 0.3) SP.emit(KIND.drop, u.x + fr(-0.7, 0.7), u.y + fr(0, 1.6), u.z + fr(-0.7, 0.7), 0, 1.4, 0, 0x8fd8ec, 0.7, 0.05, 0.02, 0, 0); }
   if (u.burn > 0) { u.burn -= dt; if (fx() < 0.4) SP.emit(KIND.flame, u.x + fr(-0.25, 0.25), u.y + fr(0.4, 1.6), u.z + fr(-0.25, 0.25), u.vx * 0.5, 1.6, u.vz * 0.5, 0xffffff, 0.4, 0.22, 0.4, -1, 0); dot(u, 3.5 * dt, u.burnBy, 'fire'); }
-  if (u.avatar > 0) { if (u.avRun) u.avatar -= dt; for (let k = 0; k < 4; k++) { const a = S.t * 4 + k * 1.57, e = EL[k]; glowP.emit(u.x + Math.cos(a) * 1.1, u.y + 0.9 + Math.sin(S.t * 3 + k) * 0.5, u.z + Math.sin(a) * 1.1, 0, 0.5, 0, ELCOL[e], 0.55, 0.55, 0.05, 0, 0); } if (u.avatar <= 0) { u.avatar = 0; u.ch.setEl(u.el); EL.forEach((e) => FX.burst(e, u.x, u.y + 1, u.z, 20, 5)); if (u.isPlayer) toast('Avatar holati tugadi', '#fff'); } }
+  if (u.avatar > 0) { if (u.avRun && !(u.isPlayer && P.creator && AD.forever)) u.avatar -= dt; for (let k = 0; k < 4; k++) { const a = S.t * 4 + k * 1.57, e = EL[k]; glowP.emit(u.x + Math.cos(a) * 1.1, u.y + 0.9 + Math.sin(S.t * 3 + k) * 0.5, u.z + Math.sin(a) * 1.1, 0, 0.5, 0, ELCOL[e], 0.55, 0.55, 0.05, 0, 0); } if (u.avatar <= 0) { u.avatar = 0; u.ch.setEl(u.el); EL.forEach((e) => FX.burst(e, u.x, u.y + 1, u.z, 20, 5)); if (u.isPlayer) toast('Avatar holati tugadi', '#fff'); } }
 }
 function goAvatar(u) {
   if (u.avatar > 0 || !u.alive || u.sw > 0 || u.state !== 'ground') return;
-  if (!u.remote && score(u) < u.avNeed) { if (u.isPlayer) toast(`Avatar uchun yana ${u.avNeed - score(u)} ta raqibni yenging`, '#ddd'); return; }
+  if (!u.remote && !(u.isPlayer && P.creator) && score(u) < u.avNeed) { if (u.isPlayer) toast(`Avatar uchun yana ${u.avNeed - score(u)} ta raqibni yenging`, '#ddd'); return; }
   u.avFrom = score(u); u.avNeed = u.avFrom + 6; u.avSaid = false; u.avRun = false; u.ch.setEl('avatar'); u.avatar = tune.avatarTime; u.energy = 100; u.abCd = 0; u.hp = Math.min(LV.hp(u), u.hp + 30);
   EL.forEach((e, i) => { FX.ring(u.x, u.z, 0.5, 5 + i * 2.2, ELCOL[e], 0.5 + i * 0.15, u.y + 0.2 + i * 0.1); FX.burst(e, u.x, u.y + 1, u.z, 40, 9); });
   FX.pillar(u.x, u.z, 0xffffff, 22, 0.8, 0.9, u.y);
@@ -505,13 +572,14 @@ function updatePlayer(dt) {
   if (S.freeze > 0) { for (const c of ['Space', 'KeyE', 'KeyQ', 'KeyR', 'KeyJ', 'Mouse0']) input.hit.delete(c); }
   if (u.state === 'drop') { const dive = input.held('ShiftLeft') || input.held('ShiftRight') || input.held('Space'); dropStep(u, dt, wx, wz, dive); u.face = u.yaw = C.yaw; return; }
   tickUnit(u, dt); if (!u.alive) return;
-  if (input.pressed('KeyC') || input.pressed('ControlLeft')) u.crouch = !u.crouch; if (u.swim) u.crouch = false;
-  if (input.pressed('Space')) { u.crouch = false; jump(u); }
+  if (!(P.creator && AD.fly) && (input.pressed('KeyC') || input.pressed('ControlLeft'))) u.crouch = !u.crouch; if (u.swim) u.crouch = false;
+  if (input.pressed('Space') && !(P.creator && AD.fly)) { u.crouch = false; jump(u); }
   if (input.pressed('KeyR')) goAvatar(u); if (input.pressed('KeyG')) { const p = aimPoint(); mark(p.x, p.y, p.z, P.nick); sendG('pg', { x: r2(p.x), y: r2(p.y), z: r2(p.z) }); }
   S.ads = input.held('Mouse2') || S.adsTouch;
   const firing = S.freeze <= 0 && (input.held('Mouse0') || input.held('KeyJ')) && u.sw <= 0;
   const sprint = (input.held('ShiftLeft') || input.held('ShiftRight') || S.sprintOn) && fw > 0 && !firing && !S.ads && !u.crouch;
-  const speed = u.crouch ? tune.crouch : sprint ? tune.sprint : S.ads ? tune.walk : tune.run;
+  const pow = P.creator ? AD : {}, speed = (u.crouch ? tune.crouch : sprint ? tune.sprint : S.ads ? tune.walk : tune.run) * (pow.fast ? 2.4 : 1);
+  if (pow.power) { u.energy = 100; u.abCd = Math.min(u.abCd, 0); u.supCd = Math.min(u.supCd, 0); u.swCd = 0; } if (pow.fly) { u.vy = tune.gravity * dt + (input.held('Space') ? 11 : input.held('KeyC') ? -11 : 0); u.fallTop = u.y; if (input.held('Space')) u.onGround = false; }
   moveUnit(u, dt, wx, wz, speed, input.held('Space'));
   if (firing || S.ads) u.face = C.yaw; else if (wx || wz) u.face = angLerp(u.face, Math.atan2(wx, wz), 1 - Math.exp(-14 * dt));
   u.aimT = firing || S.ads ? 0.6 : Math.max(0, (u.aimT || 0) - dt); if (u.aimT > 0) u.face = C.yaw;
@@ -552,7 +620,7 @@ function sees(a, b) {
 function botThink(u) {
   const ai = u.ai, sight = tune.botSight;
   let best = null, bd = 1e9;
-  for (const o of targets) { if (o === u || !o.alive || o.state === 'drop' || (o.isMon && o.foe !== u && Math.hypot(o.x - u.x, o.z - u.z) > 24)) continue; const d = Math.hypot(o.x - u.x, o.z - u.z); const lim = o === ai.foe ? sight * 1.5 : sight * (o.crouch ? 0.6 : 1); if (d < lim && d < bd && sees(u, o)) { best = o; bd = d; } }
+  for (const o of targets) { if (o === u || !o.alive || o.state === 'drop' || (u.team && o.team === u.team) || (o.isMon && o.foe !== u && Math.hypot(o.x - u.x, o.z - u.z) > 24)) continue; const d = Math.hypot(o.x - u.x, o.z - u.z); const lim = o === ai.foe ? sight * 1.5 : sight * (o.crouch ? 0.6 : 1); if (d < lim && d < bd && sees(u, o)) { best = o; bd = d; } }
   if (best !== ai.foe) ai.seeT = 0; ai.foe = best;
   if (S.mode === 'duel') { ai.goZone = Z.state === 'shrink' && Math.hypot(u.x - Z.x, u.z - Z.z) > Z.r - 4; ai.tx = ARENA.x + rr(-5, 5); ai.tz = ARENA.z + rr(-5, 5); return; }
   const out = Math.hypot(u.x - Z.tx, u.z - Z.tz) > Z.tr * 0.85 && (Z.state === 'shrink' || Z.t > 12) || Math.hypot(u.x - Z.x, u.z - Z.z) > Z.r - 6;
@@ -561,6 +629,7 @@ function botThink(u) {
   if (Math.hypot(ai.tx - u.x, ai.tz - u.z) < 3 || ai.stuck > 2) {
     ai.stuck = 0; let l = null, ld = 55 * 55;
     for (const it of loot) { if (it.taken || (it.kind === 'heal' && u.hp > 85) || H(it.x, it.z) < -0.8 || (it.kind === 'armor' && u.armor > 70)) continue; const d = (it.x - u.x) ** 2 + (it.z - u.z) ** 2; if (d < ld && rng() < 0.6) { l = it; ld = d; } }
+    if (S.mode === 'team' && (!l || rng() < 0.5)) { let e = null, ed = 1e9; for (const o of units) if (o.alive && o.team !== u.team) { const d = Math.hypot(o.x - u.x, o.z - u.z); if (d < ed) { ed = d; e = o; } } if (e) { ai.tx = e.x + rr(-12, 12); ai.tz = e.z + rr(-12, 12); return; } }
     if (l) { ai.tx = l.x; ai.tz = l.z; } else { const a = rng() * 6.28, d = 20 + rng() * 70; ai.tx = u.x + Math.cos(a) * d; ai.tz = u.z + Math.sin(a) * d; if (H(ai.tx, ai.tz) < 1 || Math.hypot(ai.tx - Z.tx, ai.tz - Z.tz) > Z.tr) { ai.tx = Z.tx + rr(-0.6, 0.6) * Z.tr; ai.tz = Z.tz + rr(-0.6, 0.6) * Z.tr; } }
   }
 }
@@ -598,7 +667,7 @@ function addMonster(kind, x, z) {
   mons.push(m); return m;
 }
 function monSpot(min, max, far = 0) { for (let k = 0; k < 40; k++) { const a = rng() * 6.28, r = Math.sqrt(rng()) * ISL * 0.78, x = Math.cos(a) * r, z = Math.sin(a) * r, h = H(x, z); if (h > min && h < max && !solidAt(x, h + 0.5, z) && (!far || Math.hypot(x - me.x, z - me.z) > far)) return [x, z]; } return [60, 60]; }
-function spawnMonsters() { const n = tune.monsters; for (let i = 0; mons.length < n; i++) { const k = ['wolf', 'golem', 'spider', 'wyvern'][i % 4], [x, z] = monSpot(k === 'golem' ? 9 : 2.5, k === 'spider' ? 24 : 60); addMonster(k, x, z); if (k === 'wolf' && mons.length < n) addMonster(k, x + 3, z + 2); } S.monT = 40; }
+function spawnMonsters() { const n = S.md.monsters ?? tune.monsters; for (let i = 0; mons.length < n; i++) { const k = ['wolf', 'golem', 'spider', 'wyvern'][i % 4], [x, z] = monSpot(k === 'golem' ? 9 : 2.5, k === 'spider' ? 24 : 60); addMonster(k, x, z); if (k === 'wolf' && mons.length < n) addMonster(k, x + 3, z + 2); } S.monT = 40; }
 function killMon(m, by) { if (!m.alive) return; const k = rng() < 0.7 ? (m.kind === 'golem' ? 'armor' : rng() < 0.5 ? 'heal' : 'core') : ''; sendG('mk', { i: m.id, by: by ? by.id : 0, l: k }); monFall(m, by, k); }
 function monFall(m, by, k) {
   m.alive = false; m.hp = 0; m.deadT = 0; m.atk = 0; snd(m.kind, m.x, m.z, 0.8, 0.8); FX.colorBurst(ELCOL[m.el], m.x, m.y + m.d.tall * 0.5, m.z, 50, 6, 1, 0.5, 3); FX.colorBurst(0x4a4038, m.x, m.y + 0.6, m.z, 14, 3, 1.4, 1.6, -0.5, true);
@@ -620,8 +689,8 @@ function updateMon(m, dt) {
   const d = m.d; m.cdM -= dt; m.cdR -= dt; m.think -= dt; m.wake -= dt; m.slow = Math.max(0, m.slow - dt); if (m.burn > 0 && d.el !== 'fire') { m.burn -= dt; dot(m, 3 * dt, m.burnBy, 'fire'); if (!m.alive) return; if (fx() < 0.4) glowP.emit(m.x + fr(-0.5, 0.5), m.y + fr(0.3, d.tall), m.z + fr(-0.5, 0.5), 0, 2, 0, 0xff6a1a, 0.45, 0.5, 0.05, -1, 0); }
   if (d.el === 'fire' && fx() < 0.3) glowP.emit(m.x + fr(-0.3, 0.3), m.y + fr(0.7, 1.2), m.z + fr(-0.3, 0.3), 0, fr(0.6, 1.6), 0, fx() < 0.5 ? 0xff6a1a : 0xffa040, 0.6, 0.14, 0.03, -1, 0);
   if (m.think <= 0) {
-    m.think = 0.3 + rng() * 0.2; let best = null, bd = 1e9; for (const u of units) { if (!u.alive || u.state !== 'ground') continue; const q = Math.hypot(u.x - m.x, u.z - m.z), lim = (u === m.foe ? 1.7 : 1) * d.sight * (u.crouch ? 0.6 : 1) * (m.wake > 0 ? 1.8 : 1); if (q < lim && q < bd && sees({ x: m.x, y: m.y, z: m.z }, u)) { best = u; bd = q; } }
-    if (Math.hypot(m.x - m.hx, m.z - m.hz) > 95 && m.wake <= 0) best = null; if (best && !m.foe) { snd(m.kind, m.x, m.z, 0.9); if (best.isPlayer) S.monWarn = S.t; } m.foe = best;
+    m.think = 0.3 + rng() * 0.2; let best = null, bd = 1e9; for (const u of units) { if (!u.alive || u.state !== 'ground') continue; const q = Math.hypot(u.x - m.x, u.z - m.z), lim = (u === m.foe ? 1.7 : 1) * d.sight * (u.crouch ? 0.6 : 1) * (m.wake > 0 ? 1.8 : 1); if ((m.hunt || q < lim) && q < bd && (m.hunt || sees({ x: m.x, y: m.y, z: m.z }, u))) { best = u; bd = q; } }
+    if (!m.hunt && Math.hypot(m.x - m.hx, m.z - m.hz) > 95 && m.wake <= 0) best = null; if (best && !m.foe) { snd(m.kind, m.x, m.z, 0.9); if (best.isPlayer) S.monWarn = S.t; } m.foe = best;
     if (!best && (Math.hypot(m.tx - m.x, m.tz - m.z) < 2 || rng() < 0.03)) { const a = rng() * 6.28, r = rng() * 22; m.tx = m.hx + Math.cos(a) * r; m.tz = m.hz + Math.sin(a) * r; m.rest = rng() * 4; }
   }
   if (m.foe && (m.sayT -= dt) < 0) { m.sayT = 5 + fx() * 7; snd(m.kind, m.x, m.z, 0.6); }
@@ -640,7 +709,7 @@ function updateMon(m, dt) {
 }
 function updateMons(dt) {
   for (let i = mons.length - 1; i >= 0; i--) { const m = mons[i]; if (m.alive) { if (m.remote) glide(m, dt); else updateMon(m, dt); } else { m.deadT += dt; const g = H(m.x, m.z); m.y = m.d.fly && m.deadT < 1.2 ? Math.max(g, m.y - 9 * dt) : m.deadT > 5 ? m.y - 0.5 * dt : Math.max(g, m.y - 9 * dt); if (m.deadT > 8) { scene.remove(m.b.root); m.b.dispose(); mons.splice(i, 1); } } }
-  if ((!S.net || S.host) && (S.monT -= dt) < 0) { S.monT = 22; if (mons.length < tune.monsters && me) { const k = ['wolf', 'spider', 'golem', 'wyvern'][(rng() * 4) | 0], [x, z] = monSpot(2.5, 60, 70); if (Math.hypot(x - Z.x, z - Z.z) < Z.r) addMonster(k, x, z); } }
+  if ((!S.net || S.host) && (S.monT -= dt) < 0) { S.monT = 22; if (mons.length < (S.md.monsters ?? tune.monsters) && me) { const k = ['wolf', 'spider', 'golem', 'wyvern'][(rng() * 4) | 0], [x, z] = monSpot(2.5, 60, 70); if (Math.hypot(x - Z.x, z - Z.z) < Z.r) addMonster(k, x, z); } }
 }
 
 // ------------------------------------------------------------------ zone --------------------------------
@@ -653,28 +722,28 @@ function makeZoneVisuals() {
   nextRing = new G.Mesh(new G.CylinderGeometry(1, 1, 90, 96, 1, true), new G.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, side: G.DoubleSide, depthWrite: false })); nextRing.position.y = 30; nextRing.frustumCulled = false; scene.add(nextRing);
 }
 function nextZoneTarget() {
-  const s = ZONES[Math.min(Z.i, ZONES.length - 1)]; let x = 0, z = 0;
+  const s = zNow(); let x = 0, z = 0;
   for (let k = 0; k < 24; k++) { const a = rng() * 6.28, d = Math.sqrt(rng()) * Math.max(0, Math.min(Z.r, ISL * 0.8) - s.r); x = Z.x + Math.cos(a) * d; z = Z.z + Math.sin(a) * d; if (H(x, z) > 3 && Math.hypot(x, z) < ISL * 0.65) break; }
   Z.tx = x; Z.tz = z; Z.tr = s.r;
 }
 function updateZone(dt) {
-  if (S.mode === 'duel') return zoneHurt(dt, DU.phase === 'fight' ? 9 : 0);
-  if (S.net && !S.host) { if (Z.state === 'shrink') { Z.t += dt * tune.zonePace; const q = Math.min(1, Z.t / ZONES[Math.min(Z.i, ZONES.length - 1)].shrink); Z.x = lerp(Z.sx, Z.tx, q); Z.z = lerp(Z.sz, Z.tz, q); Z.r = lerp(Z.sr, Z.tr, q); } else Z.t += dt * tune.zonePace; return zoneHurt(dt, ZONES[Math.min(Z.i, ZONES.length - 1)].dmg); }
+  if (S.mode === 'duel') return zoneHurt(dt, DU.phase === 'fight' ? 9 : 0); if (still()) return zoneHurt(dt, 8);
+  if (S.net && !S.host) { if (Z.state === 'shrink') { Z.t += dt * tune.zonePace; const q = Math.min(1, Z.t / zNow().shrink); Z.x = lerp(Z.sx, Z.tx, q); Z.z = lerp(Z.sz, Z.tz, q); Z.r = lerp(Z.sr, Z.tr, q); } else Z.t += dt * tune.zonePace; return zoneHurt(dt, zNow().dmg); }
   if (units.some((u) => u.state === 'drop' && u.isPlayer)) return;
-  const s = ZONES[Math.min(Z.i, ZONES.length - 1)]; Z.t += dt * tune.zonePace;
+  const s = zNow(); Z.t += dt * tune.zonePace;
   if (Z.state === 'wait' && Z.t >= s.wait) { Z.state = 'shrink'; Z.t = 0; Z.sx = Z.x; Z.sz = Z.z; Z.sr = Z.r; banner('ZONA TORAYMOQDA', 'Oq doira ichiga boring', 2.2); audio.play('roar', { vol: 0.35, rate: 0.7 }); ev('zone', { i: Z.i }); }
-  else if (Z.state === 'shrink') { const p = Math.min(1, Z.t / s.shrink); Z.x = lerp(Z.sx, Z.tx, p); Z.z = lerp(Z.sz, Z.tz, p); Z.r = lerp(Z.sr, Z.tr, p); if (p >= 1 && Z.i < ZONES.length - 1) { Z.i++; Z.state = 'wait'; Z.t = 0; nextZoneTarget(); } }
-  zoneHurt(dt, ZONES[Math.min(Z.i, ZONES.length - 1)].dmg);
+  else if (Z.state === 'shrink') { const p = Math.min(1, Z.t / s.shrink); Z.x = lerp(Z.sx, Z.tx, p); Z.z = lerp(Z.sz, Z.tz, p); Z.r = lerp(Z.sr, Z.tr, p); if (p >= 1 && Z.i < zs().length - 1) { Z.i++; Z.state = 'wait'; Z.t = 0; nextZoneTarget(); } }
+  zoneHurt(dt, zNow().dmg);
 }
 function zoneHurt(dt, dmg) {
-  for (const u of units) if (u.alive && !u.remote && u.state === 'ground' && Math.hypot(u.x - Z.x, u.z - Z.z) > Z.r) { u.zoneT = (u.zoneT || 0) + dt; if (u.zoneT >= 0.5) { u.zoneT = 0; u.hp -= dmg * 0.5; if (u.isPlayer) { if (params.get('god') === '1') u.hp = tune.hp; S.vig = Math.max(S.vig, 0.45); } if (u.hp <= 0) kill(u, u.lastHitBy); } }
+  for (const u of units) if (u.alive && !u.remote && u.state === 'ground' && Math.hypot(u.x - Z.x, u.z - Z.z) > Z.r) { u.zoneT = (u.zoneT || 0) + dt; if (u.zoneT >= 0.5) { u.zoneT = 0; u.hp -= dmg * 0.5; if (u.isPlayer) { if (god()) u.hp = LV.hp(u); S.vig = Math.max(S.vig, 0.45); } if (u.hp <= 0) kill(u, u.lastHitBy); } }
 }
 
 // ------------------------------------------------------------------ HUD ----------------------------------
 function banner(h, p, secs) { $('bh').textContent = h; $('bp').textContent = p || ''; $('banner').classList.add('show'); S.bannerT = secs; }
 function toast(t, col) { const e = $('toast'); e.textContent = t; e.style.color = col || '#fff'; e.classList.add('show'); S.toastT = 1.8; }
 function feed(by, t) {
-  const d = document.createElement('div'); d.className = 'kf' + ((by && by.isPlayer) || t.isPlayer ? ' me' : ''); d.innerHTML = by ? `<b>${by.name}</b> ${icon(by.el, 16)} <b>${t.name}</b>` : `<b>${t.name}</b> <i>${t.gone ? 'chiqib ketdi' : 'zonada qoldi'}</i>`;
+  const d = document.createElement('div'); d.className = 'kf' + ((by && by.isPlayer) || t.isPlayer ? ' me' : ''); d.innerHTML = by ? `<b>${by.name}</b> ${icon(by.el, 16)} <b>${t.name}</b>` : `<b>${t.name}</b> <i>${t.gone ? 'chiqib ketdi' : still() ? 'yiqildi' : 'zonada qoldi'}</i>`;
   $('feed').prepend(d); while ($('feed').children.length > 5) $('feed').lastChild.remove(); d.dataset.die = S.t + 6;
 }
 const v3 = new G.Vector3();
@@ -694,6 +763,7 @@ function mapDraw(cv, big) {
   if (Math.hypot(me.x - Z.tx, me.z - Z.tz) > Z.tr) { g.setLineDash([5, 5]); g.beginPath(); g.moveTo(X(me.x), Y(me.z)); g.lineTo(X(Z.tx), Y(Z.tz)); g.stroke(); g.setLineDash([]); }
   g.fillStyle = '#ff5a3a'; for (const m of mons) if (m.alive && (Math.hypot(m.x - me.x, m.z - me.z) < 75)) { g.beginPath(); g.arc(X(m.x), Y(m.z), big ? 4 : 3.5, 0, 6.29); g.fill(); }
   for (const u of units) if (me.team && u !== me && u.team === me.team && u.alive) { g.fillStyle = '#5df08a'; g.strokeStyle = '#000'; g.beginPath(); g.arc(X(clamp(u.x, cx - view / 2, cx + view / 2)), Y(clamp(u.z, cz - view / 2, cz + view / 2)), big ? 6 : 5, 0, 6.29); g.fill(); g.stroke(); }
+  if (S.mode === 'team') { g.fillStyle = '#ff5a4a'; for (const u of units) if (u.alive && u.team !== me.team && Math.hypot(u.x - me.x, u.z - me.z) < 60) { g.beginPath(); g.arc(X(u.x), Y(u.z), 4.5, 0, 6.29); g.fill(); } }
   if (S.mark && S.t < S.mark.till) { g.fillStyle = '#ffd24a'; g.beginPath(); g.arc(X(clamp(S.mark.x, cx - view / 2, cx + view / 2)), Y(clamp(S.mark.z, cz - view / 2, cz + view / 2)), big ? 6 : 4, 0, 6.29); g.fill(); }
   g.save(); g.translate(X(me.x), Y(me.z)); g.rotate(Math.PI - C.yaw); g.fillStyle = '#ffd24a'; g.strokeStyle = '#000'; g.beginPath(); g.moveTo(0, -9); g.lineTo(6, 7); g.lineTo(0, 3); g.lineTo(-6, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
 }
@@ -703,6 +773,7 @@ function compass() {
   for (let a = 0; a < 360; a += 15) { const d = ((a - hd + 540) % 360) - 180; if (Math.abs(d) > 75) continue; const x = w / 2 + d * (w / 150); g.globalAlpha = 1 - Math.abs(d) / 80; g.beginPath(); g.moveTo(x, 22); g.lineTo(x, names[a] ? 30 : 27); g.stroke(); g.font = names[a] ? 'bold 14px sans-serif' : '11px sans-serif'; g.fillText(names[a] || a, x, 17); }
   g.globalAlpha = 1; g.fillStyle = '#ffd24a'; g.beginPath(); g.moveTo(w / 2, 31); g.lineTo(w / 2 - 5, 39); g.lineTo(w / 2 + 5, 39); g.fill();
 }
+const zNow2 = () => (still() ? { wait: 0, shrink: 0 } : zNow());
 let hudSlow = 0;
 function updateHud(dt) {
   S.bannerT -= dt; if (S.bannerT <= 0) $('banner').classList.remove('show');
@@ -713,20 +784,20 @@ function updateHud(dt) {
   const d = me.state === 'drop';
   $('dropinfo').style.display = d ? 'block' : 'none'; $('bottom').style.display = d ? 'none' : 'flex'; $('cross').style.display = d || !me.alive ? 'none' : 'block';
   if (d) $('alt').textContent = Math.max(0, Math.round(me.y - H(me.x, me.z))) + ' m';
-  $('hpfill').style.width = clamp(me.hp / LV.hp(me) * 100, 0, 100) + '%'; $('arfill').style.width = me.armor + '%';
+  $('hpfill').style.width = clamp(me.hp / LV.hp(me) * 100, 0, 100) + '%'; $('arfill').style.width = me.armor + '%'; $('hpnum').textContent = Math.max(0, Math.ceil(me.hp)); $('hpfill').classList.toggle('low', me.hp < LV.hp(me) * 0.3);
   document.querySelectorAll('#elbar .elbtn').forEach((b) => { const e = b.dataset.el, on = me.avatar > 0 || me.els.includes(e), act = e === me.el || me.avatar > 0; b.classList.toggle('lock', !on); b.classList.toggle('on', act); b.style.setProperty('--e', act ? me.energy + '%' : '0%'); b.style.setProperty('--ec', hex(ELCOL[e])); b.querySelector('i').textContent = on && !act && me.swCd > 0 ? Math.ceil(me.swCd) : ''; });
   $('lvl').textContent = me.lvl; $('xpfill').style.width = (me.lvl >= LV.max ? 100 : me.xp / LV.need(me.lvl) * 100) + '%';
   $('supcd').textContent = me.lvl < 3 ? '3-dar.' : me.supCd > 0 ? Math.ceil(me.supCd) : 'Q'; $('sup').classList.toggle('rdy', me.lvl >= 3 && me.supCd <= 0); $('sup').classList.toggle('lock', me.lvl < 3);
   const nb = me.nearBox && me.nearBox.el; $('pickup').style.display = nb ? 'block' : 'none'; if (nb) $('pickup').innerHTML = `<b>F</b> ${ELNAME[nb]} unsurini olish${me.stolen ? ' (' + ELNAME[me.stolen] + ' o‘rniga)' : ''}`;
   const ab = $('abcd'); ab.textContent = me.abCd > 0 ? Math.ceil(me.abCd) : 'E'; $('abil').classList.toggle('rdy', me.abCd <= 0);
   const av = $('avbtn'); av.style.setProperty('--p', (me.avatar > 0 ? me.avatar / tune.avatarTime : avPct(me) / 100) * 100 + '%'); av.classList.toggle('rdy', me.avatar <= 0 && avPct(me) >= 100); av.classList.toggle('on', me.avatar > 0); $('avtxt').textContent = me.avatar > 0 ? Math.ceil(me.avatar) + 's' : avPct(me) >= 100 ? 'R' : `${score(me) - me.avFrom}/${me.avNeed - me.avFrom}`;
-  $('duelbar').style.display = S.mode === 'duel' ? 'block' : 'none'; if (S.mode === 'duel') $('duelbar').textContent = duelScore(); $('alive').textContent = S.alive; $('kills').textContent = S.kills;
+  $('duelbar').style.display = still() ? 'block' : 'none'; if (still()) $('duelbar').textContent = S.mode === 'duel' ? duelScore() : fieldText(); $('alive').textContent = S.alive; $('kills').textContent = S.kills;
   const spread = (S.ads ? 4 : 10) + Math.hypot(me.vx, me.vz) * 0.9 + (me.onGround ? 0 : 8) + (S.kick || 0) * 300; $('cross').style.setProperty('--g', spread.toFixed(1) + 'px'); $('cross').style.setProperty('--c', hex(ELCOL[me.el]));
   for (const c of [...$('feed').children]) if (S.t > +c.dataset.die) c.remove();
   hudSlow -= dt; if (hudSlow <= 0) {
     hudSlow = 0.08; mapDraw($('minimap'), false); compass(); if (S.bigMap) mapDraw($('bigcv'), true);
-    const s = ZONES[Math.min(Z.i, ZONES.length - 1)], left = Math.max(0, ((Z.state === 'wait' ? s.wait : s.shrink) - Z.t) / tune.zonePace), out = Math.hypot(me.x - Z.x, me.z - Z.z) > Z.r;
-    if (S.mode === 'duel') { $('zonetxt').textContent = DU.phase === 'fight' ? (DU.t < 45 ? `Maydon torayishiga ${Math.ceil(45 - DU.t)} soniya` : 'Maydon toraymoqda!') : `${DU.n}-raund`; $('zonetxt').classList.toggle('out', out); return; }
+    const s = zNow2(), left = Math.max(0, ((Z.state === 'wait' ? s.wait : s.shrink) - Z.t) / tune.zonePace), out = Math.hypot(me.x - Z.x, me.z - Z.z) > Z.r;
+    if (S.mode === 'duel') { $('zonetxt').textContent = DU.phase === 'fight' ? (DU.t < 45 ? `Maydon torayishiga ${Math.ceil(45 - DU.t)} soniya` : 'Maydon toraymoqda!') : `${DU.n}-raund`; $('zonetxt').classList.toggle('out', out); return; } if (still()) { $('zonetxt').textContent = out ? 'Maydonga qayting!' : S.mode === 'free' ? 'Erkin sayr' : S.mode === 'team' ? 'Ko‘klar jamoasi' : 'Maydonni himoya qiling'; $('zonetxt').classList.toggle('out', out); return; }
     $('zonetxt').textContent = d ? 'Tushish' : out ? `ZONADAN TASHQARIDASIZ (${Math.ceil(Math.hypot(me.x - Z.x, me.z - Z.z) - Z.r)} m)` : `Zona ${Z.i + 1} · ${Z.state === 'wait' ? 'torayishga' : 'torayyapti'} ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
     $('zonetxt').classList.toggle('out', out && !d);
   }
@@ -734,7 +805,7 @@ function updateHud(dt) {
 
 // ------------------------------------------------------------------ scenes -------------------------------
 function setScene(n) {
-  S.scene = n;
+  S.scene = n; $('edit').classList.toggle('show', n === 'edit'); if (n !== 'play') admOpen(false); $('mute').style.display = n === 'edit' ? 'none' : '';
   for (const id of ['loading', 'lobby', 'pause', 'over']) $(id).classList.toggle('show', id === n);
   $('hud').classList.toggle('show', n === 'play' || n === 'pause' || n === 'over'); $('touch').classList.toggle('show', n === 'play' && isTouch);
   N.where = n === 'lobby' ? 'lobby' : 'match'; if (n === 'lobby' || n === 'play') net.refresh(); for (const id of ['chatbar', 'chat', 'chatfly']) $(id).classList.toggle('play', n !== 'lobby'); $('mute').classList.toggle('lob', n === 'lobby'); if (n === 'play') $('chat').classList.remove('open'); $('chatbar').classList.toggle('show', n === 'lobby' || (S.net && n !== 'loading')); if (n !== 'lobby') ui.show(''); $('tags').textContent = ''; tags.clear();
@@ -742,20 +813,43 @@ function setScene(n) {
 }
 let lobbyChar = null, lobbyAt = null;
 /** a dry, treeless spot on a lake shore, with the sun on the fighter's face */
-function findLobby() { let best = null, bs = -1e9; for (let a = 0; a < 6.28; a += 0.1) for (const [lx, lz, lr] of [[-150, -130, 50], [150, -175, 62], [-100, 250, 40]]) for (let r = lr * 0.3; r < lr * 2; r += 1.5) { const dx = Math.cos(a), dz = Math.sin(a), x = lx + dx * r, z = lz + dz * r, h = H(x, z); if (h < 0.7 || h > 2.4) continue; const ch = H(x + dx * 5.5, z + dz * 5.5); let s = dx * world.sunDir.x * 1.6 + dz * world.sunDir.z * 1.6 - Math.abs(ch - h - 0.4) * 0.8 - Math.abs(h - 1.2) * 0.4; for (let k = -5; k < 7; k += 1.5) for (const o of [-2, 0, 2]) if (solidAt(x + dx * k - dz * o, h + 1, z + dz * k + dx * o)) s -= 2; if (world.treeAt(x + dx * 2.5, z + dz * 2.5, 8.5)) s -= 9; if (s > bs) { bs = s; best = { x, z, dx, dz }; } break; } return best || { x: 30, z: 30, dx: 0, dz: 1 }; }
+function findLobby() { let best = null, bs = -1e9; for (let a = 0; a < 6.28; a += 0.1) for (const [lx, lz, lr] of BIG ? LAKES.map((l) => [l.x, l.z, l.r * 0.7]) : [[-150, -130, 50], [150, -175, 62], [-100, 250, 40]]) for (let r = lr * 0.3; r < lr * 2; r += 1.5) { const dx = Math.cos(a), dz = Math.sin(a), x = lx + dx * r, z = lz + dz * r, h = H(x, z); if (h < 0.7 || h > 2.4) continue; const ch = H(x + dx * 5.5, z + dz * 5.5); let s = dx * world.sunDir.x * 1.6 + dz * world.sunDir.z * 1.6 - Math.abs(ch - h - 0.4) * 0.8 - Math.abs(h - 1.2) * 0.4; for (const o of [-2, -1, 1, 2]) s -= Math.abs(H(x - dz * o, z + dx * o) - h) * 1.6; for (const k of [3, 7.4]) s -= Math.max(0, Math.abs(H(x + dx * k, z + dz * k) - h) - 0.35) * 1.5; for (let k = -5; k < 7; k += 1.5) for (const o of [-2, 0, 2]) if (solidAt(x + dx * k - dz * o, h + 1, z + dz * k + dx * o)) s -= 2; if (world.treeAt(x + dx * 2.5, z + dz * 2.5, 8.5)) s -= 9; if (s > bs) { bs = s; best = { x, z, dx, dz }; } break; } return best || { x: 30, z: 30, dx: 0, dz: 1 }; }
 function toLobby() {
-  if (S.net) { sendG('by', {}); S.net = false; } clearMatch(); setScene('lobby'); world.setWeather('clear', true); lobbyAt = lobbyAt || findLobby(); const { x, z } = lobbyAt; if (!lobbyChar) { lobbyChar = makeChar(S.pick); scene.add(lobbyChar.root); }
+  if (S.net) { sendG('by', {}); S.net = false; } clearMatch(); if (S.editing) return openEditor(); if (WORLD === 'work') enterWorld('small'); useRules(A.rules); setScene('lobby'); world.setWeather('clear', true); lobbyAt = isle.lobby = isle.lobby || findLobby(); const { x, z } = lobbyAt; if (!lobbyChar) { lobbyChar = makeChar(S.pick); scene.add(lobbyChar.root); }
   lobbyChar.root.visible = true; lobbyChar.setEl(S.pick); lobbyChar.root.position.set(x, H(x, z), z); markEl(S.pick); ui.draw();
 }
-function begin(o = {}) { if (!ready) return; if (lobbyChar) lobbyChar.root.visible = false; for (const q of mates.values()) q.ch.root.visible = false; audio.start(); audio.sfx('ui'); startMatch(o); markEl(me.el); }
+function begin(o = {}) { if (!ready) return; if (lobbyChar) lobbyChar.root.visible = false; for (const q of mates.values()) q.ch.root.visible = false; audio.start(); audio.sfx('ui'); const kind = o.map ? 'work' : o.mode === 'map' ? 'small' : modeOf(o.mode).world, run = () => { if (kind !== WORLD) enterWorld(kind); if (o.map) mapImg = loadMap(o.map).map; useRules(o.rules || A.rules); applySet(); startMatch(o); markEl(me.el); }; withWorld(kind, run);
+}
+/** builds the island first if this is the first visit, and says so */
+function withWorld(kind, run) {
+  if (hasWorld(kind) || manual) return run(); // the first visit takes a few seconds: say so, then build
+  ready = false; $('loadtxt').textContent = kind === 'work' ? 'Xarita tayyorlanmoqda…' : 'Ulkan orol qurilmoqda, bir necha soniya kuting…'; $('loading').classList.add('show'); setTimeout(() => { enterWorld(kind); ready = true; $('loading').classList.remove('show'); last = 0; run(); }, 80);
+}
+// ------------------------------------------------------------------ creators -----------------------------
+let editor = null;
+/** opens the workspace: with a map from the list, or the one being worked on after a test */
+function openEditor(m) {
+  if (!P.creator || !ready) return; if (N.party && !S.editing) return ui.note('Workspace ga kirish uchun avval guruhdan chiqing', [], 5); ui.show(''); if (lobbyChar) lobbyChar.root.visible = false; for (const q of mates.values()) q.ch.root.visible = false;
+  withWorld('work', () => { if (WORLD !== 'work') enterWorld('work'); applySet(); world.setWeather('clear', true); S.editing = true; me = null; editor = editor || makeEditor({ scene, camera, canvas, mesh: propMesh, beast: makeBeast, play: (map) => { editor.close(); begin({ mode: 'map', map }); }, exit: () => { S.editing = false; editor.close(); toLobby(); } }); setScene('edit'); editor.open(m); });
+}
+const leaveEdit = () => { if (!S.editing) return; S.editing = false; if (editor.E.on) editor.close(); };
+function admOpen(on) { const p = $('adm'); if (p.classList.contains('show') === on) return; p.classList.toggle('show', on); if (on) { admDraw(); if (document.pointerLockElement) { input.hadLock = false; document.exitPointerLock(); } input.down.clear(); } }
+function admDraw() {
+  const p = $('adm'), boss = !S.net || S.host; p.textContent = ''; p.append(ui.el('h4', '', 'Yaratuvchi kuchlari')); const g = ui.el('div', 'edg'); p.append(g);
+  const sw = (k, n, f) => g.append(ui.btn(n, () => { AD[k] = !AD[k]; if (f) f(AD[k]); admDraw(); }, AD[k] ? 'on' : '')), go = (n, f) => g.append(ui.btn(n, () => { if (me && me.alive) f(); admOpen(false); }));
+  go('Avatar bo‘lish', () => goAvatar(me)); sw('forever', 'Avatar tugamasin'); sw('god', 'O‘lmaslik'); sw('power', 'Cheksiz quvvat'); sw('fast', 'Tez yugurish'); sw('fly', 'Uchish'); go('Eng yuqori daraja', () => { me.lvl = LV.max; me.xp = 0; me.hp = LV.hp(me); me.armor = 100; });
+  if (boss) { if (S.mode !== 'duel') for (const [k, n] of [['wolf', 'Bo‘ri chaqirish'], ['spider', 'O‘rgimchak chaqirish'], ['golem', 'Golem chaqirish'], ['wyvern', 'Ajdar chaqirish']]) go(n, () => { if (mons.length < 60) addMonster(k, me.x + Math.sin(C.yaw) * 14, me.z + Math.cos(C.yaw) * 14); }); go('Botlarni yengish', () => { for (const u of units.slice()) if (!u.human && u.alive && !u.remote && !(u.team && u.team === me.team)) kill(u, me); }); for (const [k, n] of [['clear', 'Ochiq havo'], ['cloudy', 'Bulutli'], ['rain', 'Yomg‘ir']]) go(n, () => world.setWeather(k)); }
+  p.append(ui.el('p', '', AD.fly ? 'Uchish: Space tepaga, C pastga. Yopish: B' : 'Yopish: B. Keyin ekranni bosing.'));
+}
 function showOver() {
   setScene('over'); const won = S.won, m = Math.floor(S.matchT / 60), s = String(Math.floor(S.matchT % 60)).padStart(2, '0');
   $('ovh').textContent = won ? "G'ALABA!" : 'O\'YIN TUGADI'; $('ovh').className = won ? 'win' : '';
-  $('ovp').textContent = won ? 'Orolda oxirgi tirik jangchi siz' : `Siz #${S.place} o'rinni oldingiz`;
-  if (!S.saved) { S.saved = true; const r = addMatch({ mode: S.mode, won, kills: S.kills, mons: me ? me.mkills : 0, place: S.place, time: S.matchT, avatars: S.avatars || 0 }); S.avatars = 0; ui.note(`+${r.xp} tajriba${r.up ? ` · yangi daraja: ${r.up}!` : ''}`, [], 5); r.got.forEach((g) => ui.note('Yutuq: ' + g[1], [], 7)); net.refresh(); }
-  const best = units.slice().sort((a, b) => b.kills - a.kills).slice(0, 5); $('ovtop').innerHTML = S.mode === 'duel' ? '' : 'Eng kuchlilar: ' + best.map((u) => `<b>${u.name}</b> ${u.kills}`).join(' · ');
+  $('ovmode').textContent = S.md.name;
+  $('ovp').textContent = S.mode === 'team' ? `${S.draw ? 'Durang' : won ? 'Ko‘klar yutdi' : 'Qizillar yutdi'}   ${F.sc[0]} : ${F.sc[1]}` : S.mode === 'wave' ? (won ? 'Hamma to‘lqinga bardosh berdingiz' : `${F.n}-to‘lqingacha yetdingiz`) : won ? 'Orolda oxirgi tirik jangchi siz' : `Siz #${S.place} o'rinni oldingiz`;
+  if (!S.saved) { S.saved = true; const r = addMatch({ mode: S.mode, wave: F.n, total: units.length, won, kills: S.kills, mons: me ? me.mkills : 0, place: S.place, time: S.matchT, avatars: S.avatars || 0 }); S.avatars = 0; ui.note(`+${r.xp} tajriba${r.up ? ` · yangi daraja: ${r.up}!` : ''}`, [], 5); r.got.forEach((g) => ui.note('Yutuq: ' + g[1], [], 7)); net.refresh(); }
+  const best = units.slice().sort((a, b) => b.kills - a.kills).slice(0, 5); $('ovtop').innerHTML = S.mode === 'duel' || S.mode === 'wave' ? '' : 'Eng kuchlilar: ' + best.map((u) => `<b>${u.name}</b> ${u.kills}`).join(' · ');
   if (S.mode === 'duel') $('ovp').textContent = duelScore();
-  $('ovstats').innerHTML = `<div><span>O'rin</span><b>#${S.place}</b></div><div><span>Urib tushirilgan</span><b>${S.kills}</b></div><div><span>Maxluqlar</span><b>${me ? me.mkills : 0}</b></div><div><span>Daraja</span><b>${me ? me.lvl : 1}</b></div><div><span>Omon qolish</span><b>${m}:${s}</b></div>`;
+  $('ovstats').innerHTML = `${S.mode === 'wave' ? `<div><span>To‘lqin</span><b>${F.n}/${S.md.waves}</b></div>` : S.mode === 'team' ? `<div><span>Yiqildingiz</span><b>${me.falls || 0}</b></div>` : `<div><span>O'rin</span><b>#${S.place}</b></div>`}<div><span>Urib tushirilgan</span><b>${S.kills}</b></div><div><span>Maxluqlar</span><b>${me ? me.mkills : 0}</b></div><div><span>Daraja</span><b>${me ? me.lvl : 1}</b></div><div><span>Omon qolish</span><b>${m}:${s}</b></div>`;
 }
 
 // ------------------------------------------------------------------ camera + render ----------------------
@@ -803,15 +897,17 @@ function resize() {
 function render(alpha, dt) {
   if (!ready) return; resize(); S.frame = (S.frame || 0) + 1;
   if (!manual) { renderer.shadowMap.autoUpdate = false; if (S.frame & 1 || fps > 57) renderer.shadowMap.needsUpdate = true; }
-  const fo = S.scene === 'lobby' ? lobbyChar.root.position : me || { x: 0, z: 0 }; world.update(S.t, camera, S.scene === 'pause' ? 0 : dt, fo, S.scene === 'lobby' || params.has('weather')); pace(dt); if (world.weather.thunder) audio.play('thunder', { vol: 0.85, delay: world.weather.thunder, wet: 0.5 });
-  if (S.scene === 'lobby') {
-    const p = lobbyChar.root.position, narrow = innerWidth < 800; const { dx, dz } = lobbyAt, sx = Math.sin(S.t * 0.15) * 0.4, bk = N.party ? 5.9 : 4.9, cx = p.x + dx * bk + dz * sx, cz = p.z + dz * bk - dx * sx, o = narrow ? 0 : N.party ? 0.62 : 0.72; camera.fov = 40; camera.position.set(cx, Math.max(p.y + 1.25, H(cx, cz) + 0.5), cz); camera.lookAt(p.x + dz * o, p.y + (narrow ? 0.75 : 1.2), p.z - dx * o); camera.updateProjectionMatrix(); const sn = world.sun; sn.position.copy(world.sunDir).multiplyScalar(130).add(p); sn.target.position.copy(p); sn.target.updateMatrixWorld(); scene.fog.density = 0.0016;
+  const fo = S.scene === 'lobby' ? lobbyChar.root.position : S.scene === 'edit' ? editor.focus : me || { x: 0, z: 0 }; world.update(S.t, camera, S.scene === 'pause' ? 0 : dt, fo, S.scene === 'lobby' || S.scene === 'edit' || params.has('weather')); pace(dt); if (world.weather.thunder) audio.play('thunder', { vol: 0.85, delay: world.weather.thunder, wet: 0.5 });
+  if (S.scene === 'edit') {
+    if (editor.E.on) editor.draw(dt, S.t); const f = editor.focus, y = H(f.x, f.z), sn = world.sun; sn.position.copy(world.sunDir).multiplyScalar(130); sn.position.x += f.x; sn.position.y += y; sn.position.z += f.z; sn.target.position.set(f.x, y, f.z); sn.target.updateMatrixWorld(); scene.fog.density = 0.0005; zoneMesh.visible = nextRing.visible = false;
+  } else if (S.scene === 'lobby') {
+    const p = lobbyChar.root.position, narrow = innerWidth < 800; const { dx, dz } = lobbyAt, sx = Math.sin(S.t * 0.15) * 0.4, bk = N.party ? 7.4 : 4.9, cx = p.x + dx * bk + dz * sx, cz = p.z + dz * bk - dx * sx, o = narrow ? 0 : N.party ? 0.74 : 0.72; camera.fov = 40; camera.position.set(cx, Math.max(p.y + 1.25, H(cx, cz) + 0.5), cz); camera.lookAt(p.x + dz * o, p.y + (narrow ? 0.75 : 1.2), p.z - dx * o); camera.updateProjectionMatrix(); const sn = world.sun; sn.position.copy(world.sunDir).multiplyScalar(130).add(p); sn.target.position.copy(p); sn.target.updateMatrixWorld(); scene.fog.density = 0.0016;
     lobbyChar.root.rotation.y = Math.atan2(dx, dz) + Math.sin(S.t * 0.5) * (N.party ? 0.12 : 0.35); lobbyChar.update(dt, { speed: 0, air: false, t: S.t, dead: false }); lobbyMates(dt, dx, dz);
   } else if (me) {
     placeCamera(alpha, dt); syncUnits(alpha, dt); updateHud(dt); matchTags(alpha);
     for (const l of loot) if (!l.taken) { l.mesh.visible = Math.abs(l.x - me.x) < 140 && Math.abs(l.z - me.z) < 140; if (!l.mesh.visible) continue; const q = Math.hypot(l.x - me.x, l.z - me.z), far = q > 18; if (l.far !== far) { l.far = far; l.mesh.children.forEach((c) => { c.visible = c.userData.far === far; }); } if (q < 45 && fx() < 0.05) glowP.emit(l.x + fr(-0.3, 0.3), l.y + fr(0.2, 0.6), l.z + fr(-0.3, 0.3), 0, 0.35, 0, l.kind === 'crate' ? 0xffd080 : LOOTK[l.kind].c, 0.9, 0.09, 0.02, 0, 0); }
     const sun = world.sun; sun.position.copy(world.sunDir).multiplyScalar(130); sun.position.x += me.x; sun.position.y += H(me.x, me.z); sun.position.z += me.z; sun.target.position.set(me.x, H(me.x, me.z), me.z); sun.target.updateMatrixWorld();
-    zoneMesh.scale.set(Z.r, 1, Z.r); zoneMesh.position.set(Z.x, 100, Z.z); zoneMesh.material.uniforms.t.value = S.t; zoneMesh.visible = Z.r < 600; nextRing.scale.set(Z.tr, 1, Z.tr); nextRing.position.set(Z.tx, 30, Z.tz); nextRing.visible = me.state !== 'drop';
+    zoneMesh.scale.set(Z.r, 1, Z.r); zoneMesh.position.set(Z.x, 100, Z.z); zoneMesh.material.uniforms.t.value = S.t; zoneMesh.visible = Z.r < (S.md.start || 1e4) * 0.97; nextRing.scale.set(Z.tr, 1, Z.tr); nextRing.position.set(Z.tx, 30, Z.tz); nextRing.visible = me.state !== 'drop';
     scene.fog.density = (me.state === 'drop' ? 0.0006 : 0.0016) * world.fogMul;
   }
   renderer.render(scene, camera);
@@ -825,9 +921,9 @@ sendG = (k, d) => { if (S.net) net.cast({ t: 'g', k, s: S.seed, ...d }); };
 const pack = (u) => [u.id, r2(u.x), r2(u.y), r2(u.z), r2(u.vx), r2(u.vy), r2(u.vz), r2(u.face), (u.onGround && u.state !== 'drop' ? 1 : 0) | (u.gliding ? 2 : 0) | (u.crouch ? 4 : 0) | (u.swim ? 8 : 0) | (u.state === 'drop' ? 16 : 0) | (u.boost > 0 ? 32 : 0) | (u.aimT > 0 || (!u.human && u.ai.foe && u.ai.seeT > 0.5) ? 64 : 0) | (u.sw > 0 ? 128 : 0) | (u.jumps > 1 ? 256 : 0), EL.indexOf(u.el), Math.ceil(u.hp), Math.round(u.armor), u.avatar > 0 ? 1 : 0, u.lvl];
 let tMe = 0, tFar = 0, tZ = 0;
 function sync(dt) {
-  if ((tMe -= dt) < 0) { tMe = 0.05; if (me.alive) net.cast({ t: 'g', k: 's', s: S.seed, u: [pack(me)] }); }
+  const slow1 = net.relayed(); if ((tMe -= dt) < 0) { tMe = slow1 ? 0.075 : 0.05; if (me.alive) net.cast({ t: 'g', k: 's', s: S.seed, u: [pack(me)] }); }
   if (!S.host || S.mode === 'duel') return; tFar++;
-  if (tFar % 6 === 0) { const guests = units.filter((u) => u.human && u.remote), slow = tFar % 60 === 0, seen = (q, d) => slow || guests.some((g) => Math.hypot(g.x - q.x, g.z - q.z) < d); const U1 = units.filter((u) => !u.human && u.alive && seen(u, 170)), M1 = mons.filter((m) => m.alive && seen(m, 150)); if (U1.length) net.cast({ t: 'g', k: 's', s: S.seed, u: U1.map(pack) }); if (M1.length) net.cast({ t: 'g', k: 'M', s: S.seed, m: M1.map((m) => [m.id, KM.indexOf(m.kind), r2(m.x), r2(m.y), r2(m.z), r2(m.vx), r2(m.vz), r2(m.face), Math.ceil(m.hp), m.move === 'range' ? 2 : m.atk > 0 ? 1 : 0, r2(m.atk)]) }); }
+  if (tFar % (slow1 ? 10 : 6) === 0) { const guests = units.filter((u) => u.human && u.remote), slow = tFar % 60 === 0 || S.md.start === undefined, seen = (q, d) => slow || guests.some((g) => Math.hypot(g.x - q.x, g.z - q.z) < d); const U1 = units.filter((u) => !u.human && u.alive && seen(u, 170)), M1 = mons.filter((m) => m.alive && seen(m, 150)); if (U1.length) net.cast({ t: 'g', k: 's', s: S.seed, u: U1.map(pack) }); if (M1.length) net.cast({ t: 'g', k: 'M', s: S.seed, m: M1.map((m) => [m.id, KM.indexOf(m.kind), r2(m.x), r2(m.y), r2(m.z), r2(m.vx), r2(m.vz), r2(m.face), Math.ceil(m.hp), m.move === 'range' ? 2 : m.atk > 0 ? 1 : 0, r2(m.atk), m.big ? 1 : 0]) }); }
   if ((tZ -= dt) < 0) { tZ = 1; sendG('z', { z: [Z.x, Z.z, Z.r, Z.tx, Z.tz, Z.tr, Z.sx, Z.sz, Z.sr, Z.i, Z.t].map(r2), st: Z.state, w: world.weather.name }); }
 }
 /** move someone else's fighter smoothly toward the last news about them */
@@ -846,8 +942,8 @@ const own = (u, from) => !!u && u.remote && (u.isMon || !u.human ? from === S.ho
 function heard(from, d) {
   if (!S.net || d.s !== S.seed) return; const u = d.i !== undefined ? byId(d.i) : null, v3 = (a) => new G.Vector3(n0(a[0]), n0(a[1]), n0(a[2]));
   if (d.k === 's') { for (const a of d.u) { const q = byId(a[0]); if (!own(q, from) || q.isMon || a.length < 14) continue; for (let i = 1; i < 14; i++) a[i] = n0(a[i]); const first = !q.nt; q.nt = { x: a[1], y: a[2], z: a[3], vx: a[4], vy: a[5], vz: a[6], face: a[7], fl: a[8], age: 0 }; if (first) { q.x = q.ox = a[1]; q.y = q.oy = a[2]; q.z = q.oz = a[3]; } const el = EL[a[9]] || q.el; if (el !== q.el) { q.el = el; if (!a[12]) { q.ch.setEl(el); FX.burst(el, q.x, q.y + 1, q.z, 50, 6); } } q.hp = a[10]; q.armor = a[11]; if (a[12] && q.avatar <= 0) goAvatar(q); if (!a[12] && q.avatar > 0) { q.avatar = 0; q.ch.setEl(q.el); } else if (a[12]) q.avatar = 1; q.lvl = a[13]; } }
-  else if (d.k === 'M') { if (from !== S.hostPid) return; for (const a of d.m) { for (let i = 0; i < 11; i++) a[i] = n0(a[i]); let m = mons.find((q) => q.id === a[0]); if (!m) { if (!KM[a[1]] || units.some((q) => q.id === a[0])) continue; const keep = uid; m = addMonster(KM[a[1]], a[2], a[4]); uid = keep; m.id = a[0]; m.remote = true; } if (!m.alive) continue; m.nt = { x: a[2], y: a[3], z: a[4], vx: a[5], vy: 0, vz: a[6], face: a[7], fl: 0, age: 0 }; m.hp = a[8]; if (a[9] && m.atk <= 0 && a[10] < 0.5) { m.move = a[9] === 2 && m.d.range ? 'range' : 'melee'; m.atk = Math.max(0.01, a[10]); if (fx() < 0.4) snd(m.kind, m.x, m.z, 0.8); } } }
-  else if (d.k === 'z') { if (from !== S.hostPid || S.mode === 'duel') return; const z = d.z.map(n0), st = d.st === 'shrink' ? 'shrink' : 'wait'; if (st === 'shrink' && Z.state === 'wait') { banner('ZONA TORAYMOQDA', 'Oq doira ichiga boring', 2.2); audio.play('roar', { vol: 0.35, rate: 0.7 }); } [Z.x, Z.z, Z.r, Z.tx, Z.tz, Z.tr, Z.sx, Z.sz, Z.sr, Z.i, Z.t] = z; Z.i = clamp(Z.i | 0, 0, ZONES.length - 1); Z.state = st; if (['clear', 'cloudy', 'rain'].includes(d.w) && world.weather.name !== d.w) world.setWeather(d.w); }
+  else if (d.k === 'M') { if (from !== S.hostPid) return; for (const a of d.m) { for (let i = 0; i < 12; i++) a[i] = n0(a[i]); let m = mons.find((q) => q.id === a[0]); if (!m) { if (!KM[a[1]] || units.some((q) => q.id === a[0])) continue; const keep = uid; m = addMonster(KM[a[1]], a[2], a[4]); uid = keep; m.id = a[0]; m.remote = true; if (a[11]) giant(m); } if (!m.alive) continue; m.nt = { x: a[2], y: a[3], z: a[4], vx: a[5], vy: 0, vz: a[6], face: a[7], fl: 0, age: 0 }; m.hp = a[8]; if (a[9] && m.atk <= 0 && a[10] < 0.5) { m.move = a[9] === 2 && m.d.range ? 'range' : 'melee'; m.atk = Math.max(0.01, a[10]); if (fx() < 0.4) snd(m.kind, m.x, m.z, 0.8); } } }
+  else if (d.k === 'z') { if (from !== S.hostPid || S.mode === 'duel') return; if (still()) { if (['clear', 'cloudy', 'rain'].includes(d.w) && world.weather.name !== d.w) world.setWeather(d.w); return; } const z = d.z.map(n0), st = d.st === 'shrink' ? 'shrink' : 'wait'; if (st === 'shrink' && Z.state === 'wait') { banner('ZONA TORAYMOQDA', 'Oq doira ichiga boring', 2.2); audio.play('roar', { vol: 0.35, rate: 0.7 }); } [Z.x, Z.z, Z.r, Z.tx, Z.tz, Z.tr, Z.sx, Z.sz, Z.sr, Z.i, Z.t] = z; Z.i = clamp(Z.i | 0, 0, zs() ? zs().length - 1 : 0); Z.state = st; if (['clear', 'cloudy', 'rain'].includes(d.w) && world.weather.name !== d.w) world.setWeather(d.w); }
   else if (d.k === 'p') { if (!own(u, from) || !u.alive || !(d.el in ELCOL)) return; const q = d.d || {}, m = v3(d.m), v = v3(d.v); launch(u, m, v, d.el, { dmg: n0(q.dmg), splash: n0(q.splash), spd: n0(q.spd), grav: n0(q.grav), r: clamp(n0(q.r), 0.1, 2), burn: q.burn, big: q.big, pierce: n0(q.pierce), life: n0(q.life) || undefined }, n0(d.g)); if (!u.isMon && !q.big) { puff(d.el, m, v, 0.5); snd(d.el, m.x, m.z, 0.5); } else if (u.isMon) snd(d.el === 'poison' ? 'water' : d.el, m.x, m.z, 0.6, 0.8); }
   else if (d.k === 'm') { if (own(u, from) && !u.isMon && EL.includes(d.s2) && MOVES[d.s2][d.n]) { const mv = u.ch.play(d.s2, false, d.n | 0); u.ch.cast = 1; if (mv.m.rock) liftRock(u, mv.m.hit); } }
   else if (d.k === 'a') { if (own(u, from)) ability(u, new G.Vector3(n0(d.x), n0(d.y), n0(d.z))); }
@@ -859,6 +955,10 @@ function heard(from, d) {
   else if (d.k === 'mk') { if (from === S.hostPid && u && u.isMon && u.alive) monFall(u, byId(d.by), LOOTK[d.l] ? d.l : ''); }
   else if (d.k === 't') { const l = loot.find((q) => q.id === d.id); if (l && !l.taken) { l.taken = true; scene.remove(l.mesh); } }
   else if (d.k === 'rn') { if (from === S.hostPid && S.mode === 'duel') duelNext(d.n | 0, d.w.map(n0), !!d.f); }
+  else if (d.k === 'rs') { if (own(u, from) && !u.isMon) rise(u, n0(d.x), n0(d.z)); }
+  else if (d.k === 'sc') { if (from === S.hostPid) F.sc = [n0(d.v[0]), n0(d.v[1])]; }
+  else if (d.k === 'wv') { if (from !== S.hostPid) return; const was = F.phase, n = F.n; F.n = d.n | 0; F.left = d.f | 0; F.phase = d.ph === 'fight' ? 'fight' : 'rest'; if (was !== F.phase || n !== F.n) { F.t = 0; if (F.phase === 'fight') waveSay(); else { restLoot(Array.isArray(d.l) ? d.l.slice(0, 12) : []); restSay(); } } }
+  else if (d.k === 'en') { if (from === S.hostPid) { if (S.mode === 'team') F.sc = [n0(d.v[0]), n0(d.v[1])]; fieldEnd(d.w | 0); } }
   else if (d.k === 'em') { if (own(u, from) && EMOTES[d.n]) u.ch.emote(d.n); }
   else if (d.k === 'pg') { const w = units.find((q) => q.pid === from); if (w) { mark(n0(d.x), n0(d.y), n0(d.z), w.name); } }
   else if (d.k === 'by') leftMatch(from);
@@ -895,13 +995,14 @@ function lobbyMates(dt, dx, dz) {
   const p = lobbyChar.root.position; if (N.party) tag('me', p.x, p.y + 2.08, p.z, (net.isLead() ? '★ ' : '') + (P.nick || 'Siz'), N.mic ? 'mikrofon yoniq' : 'siz', '#ffd24a');
   list.forEach((m, i) => {
     let q = mates.get(m.pid); if (!q) { q = { ch: makeChar(m.el), el: m.el }; scene.add(q.ch.root); mates.set(m.pid, q); FX.burst(m.el, p.x, p.y + 1, p.z, 40, 5); q.ch.emote('wave'); } if (q.el !== m.el) { q.el = m.el; q.ch.setEl(m.el); const o = q.ch.root.position; FX.burst(m.el, o.x, o.y + 1, o.z, 40, 4); }
-    const s = [1.15, -1.1, 2.15][i], b = [-0.25, -0.35, -0.7][i], x = p.x - dz * s + dx * b, z = p.z + dx * s + dz * b, y = H(x, z); q.ch.root.visible = true; q.ch.root.position.set(x, y, z); q.ch.root.rotation.y = Math.atan2(dx, dz) + Math.sin(S.t * 0.45 + i * 2 + 1) * 0.12; q.ch.update(dt, { speed: 0, air: false, t: S.t + i * 3 + 1, dead: false });
+    const s = [-1.02, 1.02, -0.52][i], b = [-0.25, -0.3, -1.5][i], x = p.x - dz * s + dx * b, z = p.z + dx * s + dz * b, y = H(x, z); q.ch.root.visible = true; q.ch.root.position.set(x, y, z); q.ch.root.rotation.y = Math.atan2(dx, dz) + Math.sin(S.t * 0.45 + i * 2 + 1) * 0.12; q.ch.update(dt, { speed: 0, air: false, t: S.t + i * 3 + 1, dead: false });
     const l = N.links.get(m.pid); tag(m.pid, x, y + 2.08, z, (N.party.lead === m.pid ? '★ ' : '') + m.nick, net.speaking(m.pid) ? '🔊 gapiryapti' : l && l.st === 'match' ? 'jangda' : `${ELNAME[m.el]} · ${m.lvl}-daraja`, hex(ELCOL[m.el]));
   }); sweep();
 }
 let mateT = 0;
 function matchTags(alpha) {
   if (S.net && !S.over) for (const u of units) if (u.human && u !== me && u.alive && (S.mode !== 'duel' || nearCam(u.x, u.z, 60))) { const d = Math.hypot(u.x - me.x, u.z - me.z); tag(u.pid, lerp(u.ox, u.x, alpha), lerp(u.oy, u.y, alpha) + (u.crouch ? 1.75 : 2.15), lerp(u.oz, u.z, alpha), u.name, (net.speaking(u.pid) ? '🔊 ' : '') + (S.mode === 'duel' ? '' : Math.round(d) + ' m'), u.team ? '#7dffa4' : '#ff9a8a', u.hp / LV.hp(u) * 100); }
+  if (S.mode === 'team' && !S.over) for (const u of units) if (!u.human && u.alive) { const d = Math.hypot(u.x - me.x, u.z - me.z), al = u.team === me.team; if (al || (d < 45 && ((u.tagV = (S.frame + u.id) % 12 ? u.tagV : sees(me, u))))) tag('u' + u.id, lerp(u.ox, u.x, alpha), lerp(u.oy, u.y, alpha) + 2.15, lerp(u.oz, u.z, alpha), u.name, al ? Math.round(d) + ' m' : '', al ? '#6db8ff' : '#ff7a6a', u.hp / LV.hp(u) * 100); }
   if (S.mark && S.t < S.mark.till) tag('mark', S.mark.x, S.mark.y + 0.8, S.mark.z, '▼', `${S.mark.who} · ${Math.round(Math.hypot(S.mark.x - me.x, S.mark.z - me.z))} m`, '#ffd24a'); sweep();
   if ((mateT -= 1) < 0) { mateT = 12; const box = $('mates'); box.textContent = ''; if (me.team) for (const u of units) if (u.team === me.team && u !== me) { const d = document.createElement('div'), b = document.createElement('div'), f = document.createElement('i'); d.className = 'mate' + (u.alive ? '' : ' dead'); d.textContent = (net.speaking(u.pid) ? '🔊 ' : '') + u.name + (u.alive ? '' : ' (yiqildi)'); b.className = 'bar'; f.style.width = (u.alive ? clamp(u.hp / LV.hp(u) * 100, 0, 100) : 0) + '%'; f.style.background = '#5df08a'; b.append(f); d.append(b); box.append(d); } }
 }
@@ -923,15 +1024,17 @@ function step(dt) {
     for (let i = 0; i < 4; i++) if (input.pressed('Digit' + (i + 1))) pick(EL[i]);
     if (input.pressed('Enter') && !ui.windowOpen()) playNow();
     glowP.update(dt); solidP.update(dt); SP.update(dt); debris.update(dt); FX.update(dt);
+  } else if (S.scene === 'edit') { editor.step(dt); glowP.update(dt); solidP.update(dt); SP.update(dt); FX.update(dt); flamesTick(editor.focus);
   } else if (S.scene === 'play' || S.scene === 'over' || (S.scene === 'pause' && S.net)) {
     if (S.scene === 'pause') { if (input.pressed('KeyP') || input.pressed('Escape')) { setScene('play'); input.endStep(); return; } }
     else if (S.scene === 'play') {
       if (input.pressed('Enter')) { ui.chatOpen(true); input.endStep(); return; }
       if (input.pressed('KeyP') || input.pressed('Escape')) { setScene('pause'); input.endStep(); return; }
+      if (P.creator && input.pressed('KeyB')) admOpen(!$('adm').classList.contains('show'));
       if (input.pressed('KeyM')) { S.bigMap = !S.bigMap; $('bigmap').classList.toggle('show', S.bigMap); hudSlow = 0; if (S.bigMap && document.pointerLockElement) { input.hadLock = false; document.exitPointerLock(); } }
     } else if (input.pressed('Enter')) { toLobby(); input.endStep(); return; }
     targets = units.concat(mons); for (const u of targets) { u.ox = u.x; u.oy = u.y; u.oz = u.z; }
-    if (!S.over) S.matchT += dt; if (S.mode === 'duel' && !S.over) duelTick(dt); if (S.specT > 0) S.specT -= dt;
+    if (!S.over) S.matchT += dt; if (S.mode === 'duel' && !S.over) duelTick(dt); if (!S.over && (S.mode === 'team' || S.mode === 'wave' || S.mode === 'free')) fieldTick(dt); if (S.specT > 0) S.specT -= dt;
     updatePlayer(dt);
     for (const u of units) { if (u.isPlayer || !u.alive) continue; if (u.remote) follow(u, dt); else updateBot(u, dt); }
     if (S.net) sync(dt);
@@ -948,11 +1051,12 @@ const amb = { wind: 0, leaves: 0, rain: 0, shore: 0, fire: 0 }; let ambT = 0, bi
 function ambience(dt) { // wind, leaves, rain, water edge and birds follow the place and the weather
   if ((ambT -= dt) > 0) return; ambT = 0.25; const w = world.weather, lob = S.scene === 'lobby', x = lob ? lobbyAt.x : me ? me.x : 0, z = lob ? lobbyAt.z : me ? me.z : 0, high = me && me.state === 'drop' && !lob, quiet = S.scene === 'pause' ? 0.3 : 1;
   let wet = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785, h = H(x + Math.cos(a) * 9, z + Math.sin(a) * 9); if (h < WATER) wet += 0.09; if (H(x + Math.cos(a) * 26, z + Math.sin(a) * 26) < WATER) wet += 0.03; }
-  const T = S.mode === 'duel' && !lob ? ARENA : SITES[0], td = Math.hypot(x - T.x, z - T.z); amb.wind = (high ? 0.75 : 0.1 + w.wind * 0.16) * quiet; amb.leaves = high ? 0 : 0.03 + w.wind * 0.06; amb.rain = w.rain * 0.42 * quiet; amb.shore = high ? 0 : Math.min(0.55, wet) * quiet; amb.fire = Math.max(0, 0.4 * (1 - td / 24)) + (hazards.some((h) => h.el === 'fire' && Math.hypot(h.x - x, h.z - z) < 16) ? 0.4 : 0); audio.ambience(amb);
+  const T = S.mode === 'duel' && !lob ? ARENA : SITES[0] || { x: 1e5, z: 1e5 }, td = Math.hypot(x - T.x, z - T.z); amb.wind = (high ? 0.75 : 0.1 + w.wind * 0.16) * quiet; amb.leaves = high ? 0 : 0.03 + w.wind * 0.06; amb.rain = w.rain * 0.42 * quiet; amb.shore = high ? 0 : Math.min(0.55, wet) * quiet; amb.fire = Math.max(0, 0.4 * (1 - td / 24)) + (hazards.some((h) => h.el === 'fire' && Math.hypot(h.x - x, h.z - z) < 16) ? 0.4 : 0); audio.ambience(amb);
   if ((birdT -= 0.25) < 0) { birdT = 2.5 + fx() * 6; if (w.rain < 0.2 && !high) audio.play(fx() < 0.6 ? 'bird1' : 'bird2', { vol: 0.07 + fx() * 0.07, pan: fr(-0.9, 0.9), dist: 0, rate: fr(0.85, 1.25), wet: 0.8 }); }
 }
-function templeFire() { if (!me) return; for (const f of world.flames) { if (!nearCam(f.x, f.z, 95) || fx() < 0.5) continue; if (f.el === 'earth') { if (fx() < 0.4) solidP.emit(f.x + fr(-0.4, 0.4), f.y + fr(0, 0.8), f.z + fr(-0.4, 0.4), fr(-0.4, 0.4), fr(0.4, 1.4), fr(-0.4, 0.4), 0xa58a60, 1, 0.16, 0.08, 1, 1); } else FX.spark(f.el, f.x + fr(-0.25, 0.25), f.y, f.z + fr(-0.25, 0.25), 1, 0.5); } }
-function pick(el) { S.pick = el; if (P.el !== el) { P.el = el; save(); net.refresh(); ui.draw(); } markEl(el); if (lobbyChar) { lobbyChar.setEl(el); const p = lobbyChar.root.position; FX.burst(el, p.x, p.y + 1, p.z, 50, 4); } $('jumpdesc').textContent = ELJUMP[el] + ' · E: ' + ABIL[el] + ' · Q: ' + SUPER[el]; audio.play(el, { vol: 0.4 }); }
+const templeFire = () => { if (me) flamesTick(); };
+function flamesTick(o) { for (const f of world.flames) { if ((o ? Math.hypot(f.x - o.x, f.z - o.z) > 120 : !nearCam(f.x, f.z, 95)) || fx() < 0.5) continue; if (f.el === 'earth') { if (fx() < 0.4) solidP.emit(f.x + fr(-0.4, 0.4), f.y + fr(0, 0.8), f.z + fr(-0.4, 0.4), fr(-0.4, 0.4), fr(0.4, 1.4), fr(-0.4, 0.4), 0xa58a60, 1, 0.16, 0.08, 1, 1); } else FX.spark(f.el, f.x + fr(-0.25, 0.25), f.y, f.z + fr(-0.25, 0.25), 1, 0.5); } }
+function pick(el) { S.pick = el; if (P.el !== el) { P.el = el; save(); net.refresh(); ui.draw(); } markEl(el); if (lobbyChar) { lobbyChar.setEl(el); const p = lobbyChar.root.position; FX.burst(el, p.x, p.y + 1, p.z, 18, 4); } $('jumpdesc').textContent = ELJUMP[el] + ' · E: ' + ABIL[el] + ' · Q: ' + SUPER[el]; audio.play(el, { vol: 0.4 }); }
 
 // ------------------------------------------------------------------ touch controls -----------------------
 input.axisX = 0; input.axisZ = 0;
@@ -976,7 +1080,8 @@ function setupTouch() {
 // ------------------------------------------------------------------ boot ---------------------------------
 let acc = 0, last = 0; const manual = params.get('manual') === '1';
 function frame(now) {
-  requestAnimationFrame(frame); if (manual || !ready) return;
+  // on a slow computer the browser favours drawing and lets network messages wait for many seconds; a timer in between gives them their turn
+  if (last && now - last > 21) setTimeout(() => requestAnimationFrame(frame), 0); else requestAnimationFrame(frame); if (manual || !ready) return;
   if (!last) last = now; const d = Math.min(0.1, (now - last) / 1000); last = now; acc += d; let n = 0;
   while (acc >= STEP && n++ < 5) { step(STEP); acc -= STEP; } if (acc > STEP * 5) acc = 0; render(acc / STEP, d);
 }
@@ -987,13 +1092,13 @@ window.game = {
   hold(c, on = true) { if (on) input.down.add(c); else input.down.delete(c); },
   step(n = 1) { for (let i = 0; i < n; i++) step(STEP); render(1, STEP); },
   events,
-  net: N, dev: params.get('dev') === '1' ? { mate: () => { const q = units.find((u) => u.remote && u.human); return q; }, prof: (n) => { const t = {}; for (const [k, f] of [['step', () => step(STEP)], ['sync', () => syncUnits(1, STEP)], ['hud', () => updateHud(STEP)]]) { const a = performance.now(); for (let i = 0; i < n; i++) f(); t[k] = r2((performance.now() - a) / n); } return { ...t, calls: renderer.info.render.calls, tri: renderer.info.render.triangles }; }, raw: () => units, hit: (t, d) => damageUnit(t, d, me, me.el), units: () => units.map((u) => ({ n: u.name, el: u.el, x: u.x, y: u.y, z: u.z, hp: u.hp, a: u.alive })), face: (y, p = 0.05) => { C.yaw = y; C.pitch = p; }, tp(x, z) { me.x = me.ox = x; me.z = me.oz = z; me.y = me.oy = floorAt(x, z); me.fallTop = me.y; me.vx = me.vy = me.vz = 0; }, H, me: () => me, mons: () => mons, addMonster, steal: (el) => steal(me, el, 'test'), kill: (i) => { const t = units[i]; if (t !== me) kill(t, me); return [t.own, t.name]; }, hurt: (d) => { rx++; damageUnit(me, d, units.find((u) => !u.human && u.alive), 'fire', false, true); rx--; }, killMon: (k) => killMon(k, me), weather: (n) => world.setWeather(n, true), world: () => world, info: () => renderer.info.render, clearBots: () => units.forEach((u) => { if (!u.isPlayer) { u.x = u.ox = 480; u.z = u.oz = 0; } }), look(yaw, pitch) { C.yaw = yaw; C.pitch = pitch; }, meter() { me.mkills += me.avNeed; checkAvatar(me); }, near(n = 3, d = 12) { units.filter((u) => !u.isPlayer && u.alive).slice(0, n).forEach((u, i) => { const a = C.yaw + (i - (n - 1) / 2) * 0.35; u.x = u.ox = me.x + Math.sin(a) * d; u.z = u.oz = me.z + Math.cos(a) * d; u.y = u.oy = H(u.x, u.z); if (u.state === 'drop') land(u, true); }); } } : undefined,
+  net: N, dev: params.get('dev') === '1' ? { mate: () => { const q = units.find((u) => u.remote && u.human); return q; }, run: (n) => { while (n-- > 0 && S.scene === 'play') step(STEP); return S.scene; }, prof: (n) => { const t = {}; for (const [k, f] of [['step', () => step(STEP)], ['sync', () => syncUnits(1, STEP)], ['hud', () => updateHud(STEP)]]) { const a = performance.now(); for (let i = 0; i < n; i++) f(); t[k] = r2((performance.now() - a) / n); } return { ...t, calls: renderer.info.render.calls, tri: renderer.info.render.triangles }; }, raw: () => units, hit: (t, d) => damageUnit(t, d, me, me.el), units: () => units.map((u) => ({ n: u.name, el: u.el, x: u.x, y: u.y, z: u.z, hp: u.hp, a: u.alive })), face: (y, p = 0.05) => { C.yaw = y; C.pitch = p; }, tp(x, z) { me.x = me.ox = x; me.z = me.oz = z; me.y = me.oy = floorAt(x, z); me.fallTop = me.y; me.vx = me.vy = me.vz = 0; }, H, me: () => me, mons: () => mons, addMonster, steal: (el) => steal(me, el, 'test'), kill: (i) => { const t = units[i]; if (t !== me) kill(t, me); return [t.own, t.name]; }, hurt: (d) => { rx++; damageUnit(me, d, units.find((u) => !u.human && u.alive), 'fire', false, true); rx--; }, killMon: (k) => killMon(k, me), weather: (n) => world.setWeather(n, true), world: () => world, info: () => renderer.info.render, clearBots: () => units.forEach((u) => { if (!u.isPlayer) { u.x = u.ox = 480; u.z = u.oz = 0; } }), look(yaw, pitch) { C.yaw = yaw; C.pitch = pitch; }, meter() { me.mkills += me.avNeed; checkAvatar(me); }, near(n = 3, d = 12) { units.filter((u) => !u.isPlayer && u.alive).slice(0, n).forEach((u, i) => { const a = C.yaw + (i - (n - 1) / 2) * 0.35; u.x = u.ox = me.x + Math.sin(a) * d; u.z = u.oz = me.z + Math.cos(a) * d; u.y = u.oy = H(u.x, u.z); if (u.state === 'drop') land(u, true); }); } } : undefined,
 };
 (async function boot() {
   $('loading').classList.add('show');
-  try {
+  if (params.get('net') !== '0') find(); try {
     await loadModels(); await new Promise((ok) => requestAnimationFrame(() => ok())); propMat = paintMat(1); renderSounds();
-    world = buildWorld(scene, renderer); initShots(); debris = new Debris(scene, pebble(), rockM(), groundAt); mapImg = renderMapImage(CHEAP ? 128 : 320); makeZoneVisuals();
+    enterWorld('small'); initShots(); debris = new Debris(scene, pebble(), rockM(), groundAt); makeZoneVisuals();
   } catch (e) { $('loadtxt').textContent = "Yuklashda xato: " + e.message; throw e; }
   document.querySelectorAll('[data-ic]').forEach((e) => { e.insertAdjacentHTML('afterbegin', icon(e.dataset.ic, +e.dataset.sz || 26)); });
   $('startBtn').addEventListener('click', () => playNow());
@@ -1003,9 +1108,10 @@ window.game = {
   $('quitBtn').addEventListener('click', () => toLobby());
   $('againBtn').addEventListener('click', () => toLobby());
   $('mute').addEventListener('click', () => { audio.setMuted(!audio.muted); $('mute').classList.toggle('off', audio.muted); });
+  A.busy = () => S.scene !== 'lobby' && S.scene !== 'loading'; initCreator({ edit: (m) => openEditor(m), choose: (m) => { S.map = m; S.lobbyMode = 'map'; net.setMode('map'); ui.draw(); } });
   setupTouch(); S.pick = EL.includes(P.el) ? P.el : 'fire';
-  ui.init({ quiet: params.has('manual') || params.has('scene') || params.has('quiet'), mode: () => S.lobbyMode || 'br', setMode: (m) => { S.lobbyMode = m; }, emotes: () => emotePanel(), inMatch: () => S.scene !== 'lobby', toLobby: () => { if (S.scene !== 'lobby') toLobby(); }, sound: (n) => audio.play(n, { vol: 0.35 }), apply: applySet, unlock: () => { input.hadLock = false; input.down.clear(); }, lock: () => { if (S.scene === 'play' && canvas.requestPointerLock && !isTouch) { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* a click will do it */ } } },
-    net: { go: (o) => { if (S.scene !== 'lobby') toLobby(); begin({ mode: o.mode === 'duel' ? 'duel' : 'br', seed: o.seed >>> 0 || 1, bots: clamp(o.bots | 0, 0, 59), players: o.players.slice(0, 4).map((q) => ({ pid: String(q.pid), nick: cleanName(q.nick) || 'Jangchi', el: EL.includes(q.el) ? q.el : 'fire' })), host: false, hostPid: String(o.hostPid) }); }, game: (c, d) => { if (d.k === 'le') { const q = mates.get(c); if (q && EMOTES[d.n]) q.ch.emote(d.n); } else heard(c, d); }, left: leftMatch } });
+  ui.init({ quiet: params.has('manual') || params.has('scene') || params.has('quiet'), mode: () => S.lobbyMode || 'br', map: () => S.map, setMode: (m) => { S.lobbyMode = m; }, account: () => { applySet(); if (S.scene === 'lobby') pick(EL.includes(P.el) ? P.el : 'fire'); }, emotes: () => emotePanel(), inMatch: () => S.scene !== 'lobby', toLobby: () => { leaveEdit(); if (S.scene !== 'lobby') toLobby(); }, sound: (n) => audio.play(n, { vol: 0.35 }), apply: applySet, unlock: () => { input.hadLock = false; input.down.clear(); }, lock: () => { if (S.scene === 'play' && canvas.requestPointerLock && !isTouch) { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* a click will do it */ } } },
+    net: { go: (o) => { leaveEdit(); if (S.scene !== 'lobby') toLobby(); begin({ mode: modeOf(o.mode).id, map: o.map ? cleanMap(o.map) : null, rules: cleanRules(o.rules), seed: o.seed >>> 0 || 1, bots: clamp(o.bots | 0, 0, 100), players: o.players.slice(0, 4).map((q) => ({ pid: String(q.pid), nick: cleanName(q.nick) || 'Jangchi', el: EL.includes(q.el) ? q.el : 'fire' })), host: false, hostPid: String(o.hostPid) }); }, game: (c, d) => { if (d.k === 'le') { const q = mates.get(c); if (q && EMOTES[d.n]) q.ch.emote(d.n); } else heard(c, d); }, left: leftMatch } });
   applySet(); keepAlive();
   ready = true; toLobby(); pick(EL.includes(params.get('el')) ? params.get('el') : S.pick);
   if (params.get('scene') === 'play') { begin({ skip: params.get('skipdrop') === '1', mode: params.get('mode') || 'br' }); }
