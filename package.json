@@ -1,0 +1,1 @@
+{"name":"elements-br","private":true,"type":"module","dependencies":{"esbuild":"0.28.2","meshoptimizer":"^1.3.0","peerjs":"^1.5.5","three":"0.186.1"}}

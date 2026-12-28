@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Elements Battle</title>
+<meta name="claude:search" content="Elements Battle is a 3D third-person battle royale where fighters bend Fire, Water, Earth and Air. Drop in a comet, loot an island, outlast bots inside a shrinking zone, and unleash Avatar mode. Mobile-shooter style HUD with touch and keyboard controls.">
+<!-- PROTOTYPE - NOT FOR PRODUCTION | Question: is a bending battle royale fun for one full match? | Date: @DATE@ -->
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#0d1520;color:#fff;font-family:"Segoe UI",Roboto,"Trebuchet MS",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+#hud{position:fixed;inset:0;pointer-events:none;display:none}#hud.show{display:block}
+.glass{background:rgba(10,16,26,.55);border:1px solid rgba(255,255,255,.18);border-radius:8px}
+#mapwrap{position:absolute;left:14px;top:14px;width:178px;height:178px;border:2px solid rgba(255,255,255,.6);border-radius:8px;overflow:hidden;box-shadow:0 4px 16px #0006}
+#minimap{width:100%;height:100%;display:block}
+#zonetxt{position:absolute;left:14px;top:198px;font-size:14px;font-weight:700;padding:5px 9px;background:rgba(10,16,26,.6);border-radius:6px;border-left:3px solid #3f8cff;max-width:240px}
+#zonetxt.out{border-left-color:#ff4a3a;color:#ffb0a8}
+#compass{position:absolute;left:50%;top:6px;transform:translateX(-50%);width:min(420px,40vw);height:auto;filter:drop-shadow(0 1px 2px #000)}
+#counts{position:absolute;right:14px;top:14px;display:flex;gap:6px}
+.cnt{display:flex;align-items:center;gap:7px;padding:4px 12px;font-size:19px;font-weight:800}
+.cnt small{font-size:14px;font-weight:600;opacity:.75}
+#feed{position:absolute;right:14px;top:60px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:14px}
+.kf{background:rgba(10,16,26,.5);padding:3px 9px;border-radius:4px;display:flex;gap:7px;align-items:center}.kf.me{background:rgba(255,190,60,.35)}.kf i{opacity:.7;font-style:normal}
+#cross{position:absolute;left:50%;top:50%;--g:10px;--c:#fff}
+#cross i{position:absolute;background:#fff;box-shadow:0 0 3px #000}
+#cross i:nth-child(1){width:2px;height:9px;left:-1px;top:calc(-1 * var(--g) - 9px)}#cross i:nth-child(2){width:2px;height:9px;left:-1px;top:var(--g)}
+#cross i:nth-child(3){height:2px;width:9px;top:-1px;left:calc(-1 * var(--g) - 9px)}#cross i:nth-child(4){height:2px;width:9px;top:-1px;left:var(--g)}
+#cross b{position:absolute;left:-2px;top:-2px;width:4px;height:4px;border-radius:50%;background:var(--c)}
+#hitx{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px;opacity:0;background:linear-gradient(45deg,transparent 45%,#fff 45% 55%,transparent 55%),linear-gradient(-45deg,transparent 45%,#fff 45% 55%,transparent 55%);-webkit-mask:radial-gradient(circle,transparent 5px,#000 6px);mask:radial-gradient(circle,transparent 5px,#000 6px)}
+#dir{position:absolute;left:50%;top:50%;width:210px;height:210px;opacity:0;transition:opacity .2s}
+#dir::after{content:"";position:absolute;left:75px;top:0;width:60px;height:14px;background:linear-gradient(#ff3b30,transparent);border-radius:50% 50% 0 0}
+#bottom{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;gap:5px;width:min(400px,42vw)}
+.bar{width:100%;position:relative;overflow:hidden;background:rgba(0,0,0,.4);border-radius:3px}.bar i{display:block;height:100%;width:100%;transition:width .15s}
+#hpwrap{height:15px;box-shadow:0 0 0 1px rgba(255,255,255,.35)}#hpfill{background:#fff}#arwrap{height:7px}#arfill{background:#e0342b}
+#left{position:absolute;left:18px;bottom:18px;display:flex;flex-direction:column;gap:9px;align-items:flex-start}
+#lvlrow{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;text-shadow:0 1px 3px #000}#lvl{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:rgba(10,16,26,.7);border:2px solid #ffd24a;color:#ffd24a;font-size:16px;font-weight:900}#xpwrap{width:112px;height:6px}#xpfill{background:#ffd24a}
+#elbar{display:flex;gap:8px;pointer-events:auto}.elbtn{--e:0%;--ec:#fff;width:54px;height:54px;display:grid;place-items:center;position:relative;overflow:hidden;cursor:pointer;background:linear-gradient(0deg,color-mix(in srgb,var(--ec) 42%,transparent) var(--e),rgba(10,16,26,.6) var(--e));border:2px solid rgba(255,255,255,.2);border-radius:10px}
+.elbtn b{position:absolute;left:5px;top:2px;font-size:11px;opacity:.85}.elbtn.on{border-color:#fff}.elbtn.lock{opacity:.38;filter:grayscale(1)}.elbtn i{position:absolute;inset:0;display:grid;place-items:center;font:900 20px "Segoe UI",sans-serif;text-shadow:0 0 4px #000,0 0 4px #000}
+#hhint{font-size:13px;font-weight:600;opacity:.85;text-shadow:0 1px 3px #000}#hhint b,.hk b{color:#ffd24a}
+#pickup{position:absolute;left:50%;top:58%;transform:translateX(-50%);display:none;padding:7px 14px;font-weight:700;background:rgba(10,16,26,.7);border-radius:8px}#pickup b{color:#ffd24a}
+#keys{position:fixed;inset:0;display:none;place-items:center;background:rgba(5,10,18,.62);z-index:8}#keys.show{display:grid}#keys>div{padding:22px 30px;background:rgba(10,16,26,.92);border:1px solid #fff3;border-radius:14px;max-width:min(760px,94vw);max-height:92vh;overflow:auto}#keys h3{font-size:22px;margin-bottom:12px}#keys dl{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:9px 14px;font-size:15px;align-items:center}#keys dt{font-weight:800;color:#ffd24a;white-space:nowrap}#keys p{margin-top:14px;font-size:14px;line-height:1.55;opacity:.9}
+#right{position:absolute;right:26px;bottom:32px;display:flex;gap:34px;align-items:flex-end}
+#abil,#sup,#avbtn{width:66px;height:66px;border-radius:50%;display:grid;place-items:center;text-align:center;font-weight:800;font-size:20px;background:rgba(10,16,26,.6);border:2px solid rgba(255,255,255,.3);position:relative;pointer-events:auto;cursor:pointer}
+#sup.lock{opacity:.45;font-size:14px}#abil.rdy,#sup.rdy{border-color:#fff;box-shadow:0 0 14px #fff6}
+#abil small,#sup small,#avbtn small{position:absolute;bottom:-15px;left:-20px;right:-20px;font-size:11px;font-weight:700;text-shadow:0 1px 2px #000;white-space:nowrap}
+#avbtn{--p:0%;background:conic-gradient(#d68bff var(--p),rgba(10,16,26,.7) 0)}
+#avbtn::before{content:"";position:absolute;inset:6px;border-radius:50%;background:rgba(10,16,26,.85)}
+#avbtn span{position:relative;font-size:16px}
+#avbtn.rdy{animation:av .7s infinite alternate}#avbtn.on{animation:av .25s infinite alternate}
+@keyframes av{from{box-shadow:0 0 6px #ff6a2b,0 0 12px #2bb8ff}to{box-shadow:0 0 20px #d1a24a,0 0 30px #9fe8d0}}
+#banner{position:absolute;left:0;right:0;top:20%;text-align:center;opacity:0;transform:translateY(8px);transition:opacity .35s,transform .35s}#banner.show{opacity:1;transform:none}
+#bh{font-size:clamp(28px,4.4vw,54px);font-weight:900;letter-spacing:.1em;text-shadow:0 3px 8px #000}#bp{font-size:clamp(14px,1.6vw,20px);text-shadow:0 2px 5px #000}
+#toast{position:absolute;left:50%;top:64%;transform:translateX(-50%);font-size:18px;font-weight:800;text-shadow:0 2px 4px #000;opacity:0;transition:opacity .25s;white-space:nowrap}#toast.show{opacity:1}
+#dropinfo{position:absolute;left:50%;bottom:80px;transform:translateX(-50%);text-align:center;padding:10px 26px;display:none}#alt{font-size:36px;font-weight:900}
+.num{position:fixed;transform:translate(-50%,-50%);font-weight:900;font-size:20px;text-shadow:0 2px 0 #000;animation:up .7s ease-out forwards;pointer-events:none}.num.head{color:#ffd24a;font-size:28px}
+@keyframes up{to{opacity:0;margin-top:-50px}}
+#vig{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 48%,rgba(220,30,20,.65) 100%)}
+#duelbar{position:absolute;left:50%;top:52px;transform:translateX(-50%);display:none;padding:7px 20px;font-weight:800;font-size:18px;white-space:pre}
+#bigmap{position:fixed;inset:0;display:none;place-items:center;background:rgba(5,10,18,.7)}#bigmap.show{display:grid}#bigcv{width:min(88vh,92vw);height:min(88vh,92vw);border:2px solid #fff8;border-radius:8px}
+#mute{position:fixed;left:204px;bottom:auto;top:66px;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:800;cursor:pointer;z-index:5}#mute.off{opacity:.4;text-decoration:line-through}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}.screen.show{display:flex}
+#loading{background:#0d1520;font-size:20px;gap:14px;z-index:9}
+#lobby{align-items:flex-start;justify-content:center;text-align:left;padding:28px clamp(18px,5vw,70px);background:linear-gradient(90deg,transparent 45%,rgba(8,14,24,.82) 80%);pointer-events:none}
+#lobby>div{margin-left:auto;width:min(430px,100%);pointer-events:auto;max-height:100%;overflow:auto}
+#lobby h1{font-size:clamp(38px,5vw,62px);font-weight:900;letter-spacing:.06em;line-height:1}#lobby h1 em{display:block;font-style:normal;font-size:.42em;letter-spacing:.42em;color:#ffd24a}
+.picks{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:20px 0 10px}
+.pick{cursor:pointer;background:rgba(10,16,26,.65);border:2px solid #fff3;border-radius:10px;color:#fff;padding:12px 4px;display:flex;flex-direction:column;align-items:center;gap:6px;font:700 14px "Segoe UI",system-ui,sans-serif}
+.pick.on{border-color:#ffd24a;background:rgba(255,210,74,.18)}
+#jumpdesc{min-height:40px;font-size:14px;opacity:.95}
+#startBtn{cursor:pointer;margin:12px 0;width:100%;border:0;border-radius:8px;background:linear-gradient(180deg,#ffd84a,#f0a81e);color:#2a1a00;font:900 24px "Segoe UI",system-ui,sans-serif;padding:14px;letter-spacing:.08em;box-shadow:0 4px 0 #8a5a00}
+.keys{font-size:13px;line-height:1.8;padding:10px 14px}.keys b{color:#ffd24a}
+#pause,#over{background:rgba(6,10,18,.74)}
+.screen h2{font-size:clamp(34px,6vw,70px);font-weight:900;letter-spacing:.08em}h2.win{color:#ffd24a;text-shadow:0 0 30px #f0a81e}
+.screen p{font-size:19px;margin:8px 0 18px}
+#ovstats{display:flex;gap:14px;margin-bottom:22px;flex-wrap:wrap;justify-content:center}#ovstats div{min-width:140px;padding:14px;background:rgba(255,255,255,.1);border-radius:10px}#ovstats span{display:block;font-size:13px;opacity:.8}#ovstats b{font-size:32px}
+.btn{cursor:pointer;margin:6px;border:2px solid #fff;background:rgba(255,255,255,.1);color:#fff;font:800 18px "Segoe UI",system-ui,sans-serif;padding:11px 30px;border-radius:8px}
+#touch{position:fixed;inset:0;display:none;pointer-events:none;touch-action:none}#touch.show{display:block}
+#look{position:absolute;right:0;top:120px;width:55%;bottom:0;pointer-events:auto}
+#stick{position:absolute;left:44px;bottom:44px;width:130px;height:130px;border-radius:50%;border:2px solid #fff6;background:#0004;pointer-events:auto}
+#knob{position:absolute;left:35px;top:35px;width:56px;height:56px;border-radius:50%;background:#fff8}
+.tb{position:absolute;width:64px;height:64px;border-radius:50%;border:2px solid #fff8;background:rgba(10,16,26,.55);color:#fff;font-weight:800;font-size:12px;display:grid;place-items:center;pointer-events:auto}.tb.on{background:#fff6}
+body.touch #hhint,body.touch #right{display:none}body.touch #left{bottom:200px}
+@media (max-width:900px),(max-height:520px){#mute{left:146px;top:72px}#mapwrap{width:120px;height:120px}#zonetxt{top:138px;font-size:12px}#compass{width:34vw}#keys dl{grid-template-columns:auto 1fr}.cnt{font-size:15px;padding:3px 8px}.elbtn{width:46px;height:40px}}
+input,select{font:600 15px "Segoe UI",system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.45);border:1px solid #fff4;border-radius:7px;padding:8px 10px;outline:none;user-select:text;-webkit-user-select:text}input:focus{border-color:#ffd24a}
+.sb{cursor:pointer;border:1px solid #fff4;border-radius:7px;background:rgba(255,255,255,.1);color:#fff;font:700 13px "Segoe UI",system-ui,sans-serif;padding:7px 11px;white-space:nowrap}.sb:hover{background:rgba(255,255,255,.2)}.sb.gold{background:#f0b428;color:#241600;border-color:#f0b428}.sb.red{background:rgba(200,50,40,.45)}.sb.ic{padding:7px 8px}.sb.big{font-size:17px;padding:11px 24px}.sb.on{border-color:#ffd24a;color:#ffd24a}
+#side{position:absolute;left:18px;top:18px;bottom:18px;width:276px;display:flex;flex-direction:column;gap:10px;pointer-events:auto;text-align:left}#lobby>#side{margin:0;width:276px;overflow:auto}#side>*{flex:none}#room>.sb{width:100%}#room{display:flex;flex-direction:column;gap:6px}
+#mecard{display:flex;gap:11px;align-items:center;padding:10px 12px;cursor:pointer;text-align:left}#mylvl,.plv{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;border:2px solid #ffd24a;color:#ffd24a;font-size:19px;font-weight:900;background:rgba(0,0,0,.35)}#mynick{font-size:18px;font-weight:800;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#myrank{font-size:13px;opacity:.8}
+.pan{padding:11px 12px;min-height:0;display:flex;flex-direction:column;gap:8px}.pan h4,#party h4{font-size:15px;display:flex;justify-content:space-between;align-items:center}.st{font-size:12px;font-weight:600;color:#ffb35c}.st.on{color:#7dff9a}.st.off{color:#bbb}
+#friends{overflow:auto;display:flex;flex-direction:column;gap:5px;max-height:22vh}.fr{display:flex;align-items:center;gap:7px;padding:5px 6px;border-radius:7px;background:rgba(255,255,255,.06);opacity:.65}.fr.on{opacity:1}.fn{flex:1;min-width:0;display:flex;flex-direction:column}.fn b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}.fn small{font-size:12px;opacity:.75}.dot{flex:none;width:9px;height:9px;border-radius:50%;background:#888}.on>.dot{background:#5df08a}
+.row{display:flex;gap:7px;align-items:center}.row input{flex:1;min-width:0;text-transform:uppercase}.hintp{font-size:13px!important;line-height:1.45;opacity:.8;margin:0!important}.code b{letter-spacing:.08em;color:#ffd24a;font-size:16px;user-select:text;-webkit-user-select:text}#party .fr{margin:5px 0}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}.mode:disabled{cursor:default;opacity:.7}.mode{cursor:pointer;padding:10px;border-radius:9px;border:2px solid #fff3;background:rgba(10,16,26,.65);color:#fff;font:800 15px "Segoe UI",system-ui,sans-serif}.mode small{display:block;font-weight:600;font-size:12px;opacity:.8}.mode.on{border-color:#ffd24a;background:rgba(255,210,74,.18)}#startBtn:disabled{filter:grayscale(.7);cursor:default}#startBtn{font-size:21px}
+#notes{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:12;display:flex;flex-direction:column;gap:8px;align-items:center}.note{padding:12px 18px;font-weight:700;font-size:16px;background:rgba(10,16,26,.92);text-align:center;max-width:min(520px,90vw)}.note .row{justify-content:center;margin-top:10px}
+#win{position:fixed;inset:0;display:none;place-items:center;background:rgba(5,10,18,.62);z-index:10}#win.show{display:grid}#winbox{position:relative;padding:22px 26px;background:rgba(12,18,30,.97);border:1px solid #fff3;border-radius:14px;width:min(620px,94vw);max-height:90vh;overflow:auto}#winx{position:absolute;right:12px;top:12px}#winbody{display:flex;flex-direction:column;gap:13px}#winbody h3{font-size:23px}#winbody .big{align-self:flex-start}
+.phead{display:flex;gap:14px;align-items:center}.phead input{font-size:19px;font-weight:800;margin-bottom:5px}.plv{width:60px;height:60px;font-size:25px}.xb{height:6px;background:#0008;border-radius:3px;margin-top:6px;overflow:hidden}.xb i{display:block;height:100%;background:#ffd24a}.coderow,.goog{display:flex;gap:10px;align-items:center;font-size:15px}.coderow b{font-size:19px;letter-spacing:.1em;color:#ffd24a;user-select:text;-webkit-user-select:text}.goog small{opacity:.7}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.stats div{background:rgba(255,255,255,.07);padding:8px 10px;border-radius:8px}.stats span{display:block;font-size:12px;opacity:.75}.stats b{font-size:20px}.goals{display:grid;grid-template-columns:1fr 1fr;gap:7px}.goals div{padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.05);opacity:.75}.goals .ok{opacity:1;background:rgba(255,210,74,.16)}.goals b,.goals small{display:block}.goals small{font-size:12px;opacity:.8}
+.sets{display:flex;flex-direction:column;gap:9px}.sets label{display:grid;grid-template-columns:1fr 190px 56px;gap:12px;align-items:center;font-size:15px}.sets input[type=checkbox]{width:20px;height:20px;justify-self:start;accent-color:#ffd24a}.sets input[type=range]{padding:0;accent-color:#ffd24a}
+#mute.lob{left:auto;right:14px;top:14px}#chatbar .sb,#setbtn{background:rgba(10,16,26,.72)}#chatbar .mic.on{background:#2f9c56}
+#chatbar{position:fixed;left:312px;bottom:18px;z-index:7;display:none;gap:8px}#chatbar.show{display:flex}#chatbar.play{left:18px;bottom:172px}.mic.on{background:#2f9c56;border-color:#5df08a}
+#emotes{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);display:none;grid-template-columns:repeat(4,1fr);gap:6px;z-index:9;padding:10px;background:rgba(10,16,26,.8);border-radius:12px}#emotes.show{display:grid}#emotes button{cursor:pointer;display:flex;align-items:center;gap:8px;border:1px solid #fff3;border-radius:8px;background:rgba(255,255,255,.08);color:#fff;font:700 14px "Segoe UI",system-ui,sans-serif;padding:8px 12px;white-space:nowrap}#emotes button:hover{background:rgba(255,210,74,.25)}#emotes kbd{font:800 12px "Segoe UI",system-ui,sans-serif;color:#241600;background:#ffd24a;border-radius:4px;padding:1px 6px}
+#chat{position:fixed;left:312px;bottom:62px;width:330px;height:270px;z-index:9;display:none;flex-direction:column;gap:7px;padding:10px;background:rgba(10,16,26,.86)}#chat.open{display:flex}#chat.play{left:18px;bottom:216px}#chattabs{display:flex;gap:5px;overflow:auto;padding-right:36px}#chatx{position:absolute;right:8px;top:8px}#chatlog{flex:1;overflow:auto;font-size:14px;line-height:1.5;text-align:left;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}#chatlog b{color:#8fd8ff}#chatlog .mine b{color:#ffd24a}
+#chatfly{position:fixed;left:312px;bottom:66px;z-index:7;display:flex;flex-direction:column;gap:4px;pointer-events:none;max-width:340px}#chatfly.play{left:18px;bottom:220px}.fly{background:rgba(10,16,26,.7);padding:5px 10px;border-radius:7px;font-size:14px;overflow-wrap:anywhere}.fly b{color:#8fd8ff}
+.tag{position:fixed;transform:translate(-50%,-100%);pointer-events:none;text-align:center;font-weight:800;font-size:15px;text-shadow:0 1px 4px #000,0 0 2px #000;z-index:3;white-space:nowrap}.tag small{display:block;font-size:12px;font-weight:600;opacity:.85}.tag .hb{width:74px;height:5px;margin:3px auto 0;background:#0009;border-radius:3px;overflow:hidden}.tag .hb i{display:block;height:100%;background:#5df08a}
+#mates{position:absolute;left:14px;top:234px;display:flex;flex-direction:column;gap:5px}.mate{width:178px;padding:5px 9px;background:rgba(10,16,26,.55);border-radius:7px;font-size:13px;font-weight:700}.mate .bar{height:5px;margin-top:4px}.mate.dead{opacity:.45}#fps{position:fixed;right:14px;bottom:6px;font-size:12px;opacity:.8;z-index:3;display:none}
+#ovtop{margin-bottom:18px;font-size:15px;line-height:1.7}#ovtop b{color:#ffd24a}
+@media (max-width:900px){#side{width:210px;left:8px;top:8px}#lobby>#side{width:210px}#chatbar{left:226px}#chat{left:226px;width:280px;height:200px}.sets label{grid-template-columns:1fr 130px 46px}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+<div id="vig"></div>
+<div id="touch">
+  <div id="look"></div><div id="stick"><div id="knob"></div></div>
+  <button class="tb" data-code="Mouse0" style="right:34px;bottom:120px;width:86px;height:86px;font-size:15px">OTISH</button>
+  <button class="tb" data-code="Space" style="right:136px;bottom:50px">SAKRA</button>
+  <button class="tb" data-code="aim" style="right:44px;bottom:226px">NISHON</button>
+  <button class="tb" data-code="KeyC" style="right:44px;bottom:36px">CHO‘K</button>
+  <button class="tb" data-code="KeyE" style="right:140px;bottom:136px">KUCH</button>
+  <button class="tb" data-code="KeyR" style="right:136px;bottom:220px">AVATAR</button>
+  <button class="tb" data-code="KeyQ" style="right:236px;bottom:100px">KUCH 2</button>
+  <button class="tb" data-code="KeyF" style="right:236px;bottom:180px">OLISH</button>
+  <button class="tb" data-code="KeyH" style="left:262px;top:14px;width:52px;height:52px">TUGMA</button>
+  <button class="tb" data-code="KeyM" style="left:200px;top:14px;width:52px;height:52px">XARITA</button>
+</div>
+<div id="hud">
+  <div id="mapwrap"><canvas id="minimap" width="178" height="178"></canvas></div><div id="zonetxt"></div>
+  <canvas id="compass" width="420" height="42"></canvas>
+  <div id="counts"><div class="cnt glass"><span id="alive">20</span><small>tirik</small></div><div class="cnt glass"><span id="kills">0</span><small>urdi</small></div></div>
+  <div id="feed"></div><div id="mates"></div><div id="duelbar" class="glass"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><b></b></div><div id="hitx"></div><div id="dir"></div>
+  <div id="dropinfo" class="glass"><div id="alt">0 m</div><div>WASD — yo‘nalish · Shift — tez sho‘ng‘ish</div></div>
+  <div id="bottom"><div class="bar" id="arwrap"><i id="arfill"></i></div><div class="bar" id="hpwrap"><i id="hpfill"></i></div></div>
+  <div id="left">
+    <div id="lvlrow"><span id="lvl">1</span><div class="bar" id="xpwrap"><i id="xpfill"></i></div></div>
+    <div id="elbar"><div class="elbtn" data-el="fire" data-ic="fire"><b>1</b><i></i></div><div class="elbtn" data-el="water" data-ic="water"><b>2</b><i></i></div><div class="elbtn" data-el="earth" data-ic="earth"><b>3</b><i></i></div><div class="elbtn" data-el="air" data-ic="air"><b>4</b><i></i></div></div>
+    <div id="hhint"><b>H</b> — barcha tugmalarni ko‘rish</div>
+  </div>
+  <div id="right"><div id="abil"><span id="abcd">E</span><small id="abname"></small></div><div id="sup"><span id="supcd">Q</span><small id="supname"></small></div><div id="avbtn"><span id="avtxt">0</span><small>Avatar (R)</small></div></div>
+  <div id="pickup"></div>
+  <div id="banner"><div id="bh"></div><div id="bp"></div></div><div id="toast"></div><div id="nums"></div>
+</div>
+<div id="bigmap"><canvas id="bigcv" width="720" height="720"></canvas></div>
+<div id="mute" class="glass">N</div>
+<div id="tags"></div><div id="emotes"></div><div id="fps"></div><div id="notes"></div><div id="chatfly"></div>
+<div id="chatbar"><button id="chatbtn" class="sb">Chat</button><button id="embtn" class="sb">Harakatlar (T)</button><button class="sb mic">🎤 Ovoz (V)</button></div>
+<div id="chat" class="glass"><div id="chattabs"></div><button id="chatx" class="sb ic">✕</button><div id="chatlog"></div><input id="chatin" maxlength="200" placeholder="Xabar yozing…" autocomplete="off"></div>
+<div id="win"><div id="winbox"><button id="winx" class="sb ic">✕</button><div id="winbody"></div></div></div>
+<div id="loading" class="screen"><div id="loadtxt">Orol tayyorlanmoqda…</div></div>
+<div id="lobby" class="screen">
+<div id="side">
+  <div id="mecard" class="glass"><div id="mylvl">1</div><div><div id="mynick"></div><div id="myrank"></div></div></div>
+  <div class="glass pan"><h4>Lobbi</h4>
+    <div id="room"></div>
+    <div class="row" id="roomjoin"><input id="roomin" placeholder="Lobbi kodi" maxlength="6" spellcheck="false" autocomplete="off"><button id="roombtn" class="sb gold">Kirish</button></div></div>
+  <div class="glass pan"><h4>Do‘stlar <span id="netst" class="st"></span></h4>
+    <div id="friends"></div>
+    <div class="row"><input id="addin" placeholder="Do‘st UID" maxlength="8" spellcheck="false" autocomplete="off"><button id="addbtn" class="sb gold">Qo‘shish</button></div>
+    <div class="row code"><span class="hintp">UID:</span><b id="mycode"></b><button id="copybtn" class="sb">Nusxa</button></div></div>
+  <div id="party" class="glass pan"></div>
+  <button id="setbtn" class="sb">Sozlamalar</button>
+</div>
+<div>
+  <h1>ELEMENTS<em>BATTLE</em></h1>
+  <div class="picks"><button class="pick" data-el="fire" data-ic="fire" data-sz="34">Olov</button><button class="pick" data-el="water" data-ic="water" data-sz="34">Suv</button><button class="pick" data-el="earth" data-ic="earth" data-sz="34">Yer</button><button class="pick" data-el="air" data-ic="air" data-sz="34">Shamol</button></div>
+  <div id="jumpdesc"></div>
+  <div class="modes"><button class="mode" data-mode="br">Katta zona<small>50 jangchi, orol</small></button><button class="mode" data-mode="duel">1v1<small>arena, 3 g‘alabagacha</small></button></div>
+  <button id="startBtn">O‘YINNI BOSHLASH</button>
+  <div class="hk"><b>H</b> — barcha tugmalarni ko‘rish</div>
+</div></div>
+<div id="keys"><div><h3>Tugmalar</h3><dl>
+<dt>W A S D</dt><dd>yurish, suzish</dd><dt>Shift</dt><dd>yugurish</dd><dt>Sichqoncha</dt><dd>qarash (ekranni bosing)</dd><dt>Chap tugma / J</dt><dd>otish</dd><dt>O‘ng tugma</dt><dd>nishonga olish</dd><dt>Space</dt><dd>sakrash</dd><dt>1 2 3 4</dt><dd>unsurni almashtirish</dd><dt>E</dt><dd>birinchi kuch</dd><dt>Q</dt><dd>ikkinchi kuch (3-daraja)</dd><dt>R</dt><dd>Avatar</dd><dt>F</dt><dd>sandiqdagi unsurni olish</dd><dt>C</dt><dd>cho‘kish</dd><dt>M</dt><dd>xarita</dd><dt>N</dt><dd>ovozni o‘chirish</dd><dt>Enter</dt><dd>chatga yozish</dd><dt>V</dt><dd>mikrofon (guruh bilan gaplashish)</dd><dt>G</dt><dd>do‘stga belgi qo‘yish</dd><dt>T</dt><dd>16 ta harakat va raqs (5 6 7 8: tez tanlash)</dd><dt>P</dt><dd>pauza</dd><dt>H</dt><dd>shu oynani yopish</dd></dl>
+<p>O‘yinga bitta unsur bilan kirasiz. O‘yinchini yengsangiz uning unsurini olasiz, lekin faqat bittasini. Almashtirayotganda sizga o‘q tegsa, almashtirish buziladi; keyingisi 30 soniyadan keyin.<br>Maxluqlarni yengsangiz darajangiz oshadi. Avatar 10 tadan ko‘p raqibni yenggach ochiladi va birinchi otishdan boshlab 1 daqiqa ishlaydi.</p></div></div>
+<div id="pause" class="screen"><h2>PAUZA</h2><p>P yoki Enter — davom etish</p><div><button id="resumeBtn" class="btn">DAVOM ETISH</button><button id="pset" class="btn">SOZLAMALAR</button><button id="quitBtn" class="btn">LOBBIGA</button></div></div>
+<div id="over" class="screen"><h2 id="ovh"></h2><p id="ovp"></p><div id="ovstats"></div><div id="ovtop"></div><button id="againBtn" class="btn">YANA O‘YNASH (Enter)</button></div>
+<script>
+window.GOOGLE_ID = '@GOOGLE@';
+window.CONFIG = {
+@CONFIG@
+};
+if (('ontouchstart' in window) || /[?&]touch=1/.test(location.search)) document.body.classList.add('touch');
+</script>
+<script>
+@BUNDLE@
+</script>
+</body>
+</html>

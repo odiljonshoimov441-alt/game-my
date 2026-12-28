@@ -1,0 +1,5 @@
+// Renders every sound without a browser and reports length, loudness and brightness. node tools/check-sound.mjs
+import { build } from 'esbuild'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
+const src = fs.readFileSync('src/sound.js', 'utf8').replace("import { fx, fr, tune } from './engine.js';", 'let q=7;const fx=()=>{q=(Math.imul(q,1664525)+1013904223)>>>0;return q/4294967296;},fr=(a,b)=>a+(b-a)*fx(),tune={volume:1};') + '\nexport { raw };';
+const f = path.join(os.tmpdir(), 'elements-sound-test.mjs'); fs.writeFileSync(f, src); const m = await import(pathToFileURL(f)); const t = performance.now(); m.renderSounds(); console.log('all rendered in', (performance.now() - t | 0) + ' ms');
+for (const k in m.raw) { const d = m.raw[k][0]; let r = 0, z = 0, bad = 0; for (let i = 0; i < d.length; i++) { r += d[i] ** 2; if (i && d[i] * d[i - 1] < 0) z++; if (!isFinite(d[i])) bad++; } console.log(k.padEnd(10), (d.length / 32000).toFixed(2) + 's', 'rms', Math.sqrt(r / d.length).toFixed(3), 'zc', Math.round(z / d.length * 16000) + 'Hz', bad ? 'BAD ' + bad : ''); }

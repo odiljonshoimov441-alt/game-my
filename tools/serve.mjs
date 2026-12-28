@@ -1,0 +1,2 @@
+import http from 'node:http'; import fs from 'node:fs';
+http.createServer((q, s) => { const n = new URL(q.url, 'http://x').pathname; fs.readFile('dist' + (n === '/' ? '/index.html' : n.replace(/\.\./g, '')), (e, d) => { s.writeHead(e ? 404 : 200, { 'content-type': 'text/html;charset=utf-8', 'cache-control': 'no-store' }); s.end(e ? 'no' : d); }); }).listen(8123, '127.0.0.1', () => console.log('http://localhost:8123'));
