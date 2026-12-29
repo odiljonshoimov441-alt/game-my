@@ -114,8 +114,8 @@ export class Hub extends DurableObject {
   // ---- the look: words and backgrounds of the entry screen and the menu
   config() { const r = this.one("SELECT v FROM kv WHERE k = 'look'"); return { rules: this.rules(), look: r ? JSON.parse(r.v) : {} }; }
   async setLook(uid, key, l) {
-    if (!(await this.allowed(uid, key))) return { err: 'huquq' }; l = l && typeof l === 'object' ? l : {}; const str = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : ''), h = l.h && typeof l.h === 'object' ? l.h : {}, o = { n: str(l.n, 20), s: str(l.s, 24), b: str(l.b, 40), c: /^[a-z]{1,8}$/.test(l.c) ? l.c : '', t: (Array.isArray(l.t) ? l.t : []).slice(0, 5).map((x) => str(x, 90)), h: {}, p: isUid(l.p) ? l.p : '', m: isUid(l.m) ? l.m : '' };
-    for (const e of ['fire', 'water', 'earth', 'air']) o.h[e] = str(h[e], 12); this.sql.exec("INSERT OR REPLACE INTO kv VALUES ('look', ?)", JSON.stringify(o)); this.sql.exec('DELETE FROM pics WHERE id <> ? AND id <> ?', o.p, o.m); return { ok: 1, look: o };
+    if (!(await this.allowed(uid, key))) return { err: 'huquq' }; l = l && typeof l === 'object' ? l : {}; const str = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : ''), h = l.h && typeof l.h === 'object' ? l.h : {}, o = { n: str(l.n, 20), s: str(l.s, 24), b: str(l.b, 40), c: /^[a-z]{1,8}$/.test(l.c) ? l.c : '', t: (Array.isArray(l.t) ? l.t : []).slice(0, 5).map((x) => str(x, 90)), h: {}, p: isUid(l.p) ? l.p : '', m: isUid(l.m) ? l.m : '', v: isUid(l.v) ? l.v : '' };
+    for (const e of ['fire', 'water', 'earth', 'air']) o.h[e] = str(h[e], 12); this.sql.exec("INSERT OR REPLACE INTO kv VALUES ('look', ?)", JSON.stringify(o)); this.sql.exec('DELETE FROM pics WHERE id NOT IN (?, ?, ?)', o.p, o.m, o.v); return { ok: 1, look: o };
   }
   async setPic(uid, key, data) {
     if (!(await this.allowed(uid, key))) return { err: 'huquq' }; let b; try { b = b64(String(data)); } catch { return { err: 'rasm' }; } if (b.length < 100 || b.length > 6e5 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) return { err: 'rasm' };
