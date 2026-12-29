@@ -8,7 +8,9 @@ export const MODES = [
   { id: 'fast', name: 'Tez jang', sub: '24 jangchi, 4 daqiqa', icon: 'bolt', about: 'Kichik zona, hamma 3-darajadan boshlaydi. Zona tez torayadi.', world: 'small', start: 190, zones: Z3, bots: 23, monsters: 4, lvl: 3 },
   { id: 'team', name: 'Jamoaviy jang', sub: '5 ga 5, 30 ochko', icon: 'team', about: 'Ko‘klar va qizillar. Yiqilsangiz 4 soniyada qaytasiz. Birinchi bo‘lib 30 ochko olgan jamoa yutadi.', world: 'small', monsters: 0, lvl: 3, goal: 30, size: 5, limit: 420 },
   { id: 'wave', name: 'Maxluqlar to‘lqini', sub: '10 to‘lqin, birga', icon: 'beast', about: 'Botlar yo‘q. Do‘stlaringiz bilan 10 ta to‘lqinga bardosh bering. Yiqilgan do‘st keyingi to‘lqinda qaytadi.', world: 'small', monsters: 0, bots: 0, lvl: 2, waves: 10 },
-  { id: 'duel', name: '1 ga 1', sub: 'arena, 3 g‘alabagacha', icon: 'duel', about: 'Toshli arenada yakkama-yakka. Do‘st bo‘lmasa, bot bilan mashq qilasiz.', world: 'small' },
+  { id: 'duel', name: '1 ga 1', sub: 'arena, 40 ochkogacha', icon: 'duel', about: 'Toshli arenada yakkama-yakka, 40 ochkogacha. Do‘st bo‘lmasa, bot bilan mashq qilasiz.', world: 'small' },
   { id: 'map', name: 'Workspace', sub: 'tayyor xaritalar yoki o‘zingiz yarating', icon: 'map', about: 'Guruh boshlig‘i tanlagan xarita.', world: 'work' },
 ];
-export const modeOf = (id) => MODES.find((m) => m.id === id) || MODES[0];
+/** the training arena: not in the list of modes, it has its own button */
+export const TUT = { id: 'tut', name: 'O‘quv arenasi', sub: 'mashq', about: '', world: 'small', monsters: 0, bots: 0 };
+export const modeOf = (id) => id === 'tut' ? TUT : MODES.find((m) => m.id === id) || MODES[0];

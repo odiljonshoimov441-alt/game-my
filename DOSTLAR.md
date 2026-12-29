@@ -30,7 +30,7 @@ Profil oynasida "Hisobdan chiqish"ni bosing. Avval kalitdan nusxa oling: Google 
 
 ## Google'ni yoqish
 1. https://console.cloud.google.com da loyiha oching va "OAuth client ID" yarating, turi "Web application".
-2. "Authorized JavaScript origins" ga `https://game-my.uzzheroes-battle.workers.dev` deb yozing, oxirida / belgisi bo'lmasin.
+2. "Authorized JavaScript origins" ga `https://uzzheroesbattle.uzzheroes-battle.workers.dev` deb yozing, oxirida / belgisi bo'lmasin.
 3. Olingan Client ID ni `wrangler.jsonc` dagi `GOOGLE_ID` qo'shtirnog'i ichiga yozing va push qiling.
 
 Client ID maxfiy emas. "Client secret" kerak emas, uni hech kimga bermang.
@@ -54,3 +54,16 @@ Kodni hech kimga bermang va GitHub'ga yozmang. Kodni bilgan odam ham yaratuvchi 
 ## Ulanmasa
 - Lobbi oynasida "Onlayn" yozuvi turganini tekshiring.
 - Ikkalangiz ham sahifani yangilang (Ctrl+F5).
+
+## Yangi manzil va ko'chirish
+O'yinning asosiy manzili: https://uzzheroesbattle.uzzheroes-battle.workers.dev
+1. Push qiling va ikkala manzil yangilanishini kuting.
+2. Yangi manzilda yaratuvchi bo'limini oching, "Eski manzildan ko'chirish" ichida "Ko'chirishni boshlash"ni bosing. Hisoblar, tarix, xaritalar va qoralamalar nusxalanadi, eski manzilda hech narsa o'chmaydi.
+3. Eski manzilga kirgan o'yinchiga "O'yin yangi manzilga ko'chdi" oynasi chiqadi. Tugmani bossa, hisobi bilan birga o'tadi.
+Cloudflare'dagi `game-my` va `uzzheroesbattle` loyihalarini o'chirmang va nomini o'zgartirmang: baza ularning ichida.
+
+## Rank
+Bronza, Kumush, Oltin, Platina, Olmos, Toj va Afsona. Yaxshi o'rin, g'alaba va yengilgan raqiblar ochko beradi, yomon natija kamaytiradi. Kubok tugmasi reytingni ochadi. Erkin sayr va o'z xaritangizdagi o'yin rankga ta'sir qilmaydi.
+
+## Yiqilgan sherik
+Jamoadoshingiz yiqilsa, yoniga borib F ni bosib turing. O'zingiz jangdan chiqsangiz, sherigingizni tomosha qilasiz, sichqoncha tugmasi boshqa sherikka o'tkazadi.

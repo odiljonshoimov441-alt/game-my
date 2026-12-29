@@ -20,7 +20,8 @@ const models = { name: 'models', setup(b) {
 const viewer = process.argv[2] === 'viewer';
 const r = await build({ entryPoints: [viewer ? 'tools/viewer.js' : 'src/br.js'], bundle: true, minify: true, format: 'iife', write: false, target: 'es2020', legalComments: 'none', plugins: [models] });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script'), conf = fs.readFileSync('src/config.txt', 'utf8');
+const art = () => `:root{${fs.readdirSync('src/art').map((f) => `--a-${f.split('.')[0]}:url(data:image/jpeg;base64,${fs.readFileSync('src/art/' + f).toString('base64')})`).join(';')}}`;
 const html = viewer ? `<!doctype html><meta charset=utf-8><style>body{margin:0;background:#888}canvas{width:100vw;height:100vh;display:block}</style><canvas id=c></canvas><script>window.CONFIG={${conf}}</script><script>${js}</script>`
-  : fs.readFileSync('src/template.html', 'utf8').replace('@CONFIG@', () => conf).replace('@SERVER@', () => (fs.existsSync('server.txt') ? fs.readFileSync('server.txt', 'utf8').trim().replace(/[^\w.:/-]/g, '') : '')).replace('@DATE@', new Date().toISOString().slice(0, 10)).replace('@BUNDLE@', () => js);
+  : fs.readFileSync('src/template.html', 'utf8').replace('@ART@', art).replace('@CONFIG@', () => conf).replace('@SERVER@', () => (fs.existsSync('server.txt') ? fs.readFileSync('server.txt', 'utf8').trim().replace(/[^\w.:/-]/g, '') : '')).replace('@DATE@', new Date().toISOString().slice(0, 10)).replace('@BUNDLE@', () => js);
 fs.mkdirSync('dist', { recursive: true }); const out = viewer ? 'dist/viewer.html' : 'dist/index.html'; fs.writeFileSync(out, html);
 console.log('built', out, (html.length / 1048576).toFixed(2) + ' MB');

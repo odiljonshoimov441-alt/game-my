@@ -2,6 +2,9 @@
 //  1. finds friends by lobby code or UID and carries their messages when two computers cannot reach each other directly
 //     and puts players who want an online match together, by game mode
 //  2. keeps accounts, so a player can continue on another computer (secret account key, or Google)
+//  3. is the game's database: accounts, every finished match, workspace maps and their drafts, the creator's rules and look.
+// The database lives in the Durable Object, not in the files of the site: a new version of the game never touches it. When this file changes:
+//  only ADD tables or columns (CREATE TABLE IF NOT EXISTS), never drop or rename them, and never rename the class Hub, the object 'hub' or the project.
 import { DurableObject } from 'cloudflare:workers';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST, GET, OPTIONS' };
 const AB = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', rnd = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (v) => AB[v % AB.length]).join('');
@@ -35,10 +38,16 @@ export default {
     if (path === '/api/config') { let c = {}; try { c = await hub.config(); } catch (e) { console.error(e); } return json({ game: 'elements', google: env.GOOGLE_ID || '', rules: {}, look: {}, ...c }); }
     if (path.startsWith('/api/pic/') && req.method === 'GET') { const b = await hub.pic(path.slice(9)); return b ? new Response(b, { headers: { ...CORS, 'content-type': 'image/jpeg', 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=31536000, immutable' } }) : json({ err: 'yo‘q' }, 404); }
     if (!path.startsWith('/api/') || req.method !== 'POST') return json({ err: 'yo‘q' }, 404);
-    const text = await req.text(); if (text.length > (path === '/api/picsave' ? 900000 : 60000)) return json({ err: 'katta' }, 413);
+    const text = await req.text(); if (text.length > (path === '/api/import' ? 8e6 : path === '/api/picsave' ? 900000 : 60000)) return json({ err: 'katta' }, 413);
     let d; try { d = JSON.parse(text); } catch { return json({ err: 'xato' }, 400); }
     try {
       if (path === '/api/save') return json(await hub.save(d.uid, d.key, d.profile));
+      if (path === '/api/games') return json(await hub.games(d.uid, d.key, d.before));
+      if (path === '/api/top') return json(await hub.top(d.uid, d.key));
+      if (path === '/api/export') return json(await hub.takeOut(d.code, d.kind, d.after));
+      if (path === '/api/import') return json(await hub.putIn(d.code, d.kind, d.list));
+      if (path === '/api/drafts') return json(await hub.drafts(d.uid, d.key, d.have));
+      if (path === '/api/draftsave') return json(await hub.draftSave(d.uid, d.key, d.k, d.at, d.data));
       if (path === '/api/login') return json(await hub.login(d.key));
       if (path === '/api/creator') return json(await hub.creator(d.uid, d.key, d.code, d.nick));
       if (path === '/api/rules') return json(await hub.setRules(d.uid, d.key, d.rules));
@@ -57,7 +66,7 @@ export default {
 export class Hub extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env); this.sql = ctx.storage.sql;
-    this.sql.exec('CREATE TABLE IF NOT EXISTS acc (uid TEXT PRIMARY KEY, profile TEXT, at INTEGER); CREATE TABLE IF NOT EXISTS keys (h TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS goog (sub TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS creators (uid TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS maps (id TEXT PRIMARY KEY, uid TEXT, name TEXT, rule TEXT, pub INTEGER, n INTEGER, at INTEGER, data TEXT); CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT); CREATE TABLE IF NOT EXISTS pics (id TEXT PRIMARY KEY, at INTEGER, data BLOB);');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS acc (uid TEXT PRIMARY KEY, profile TEXT, at INTEGER); CREATE TABLE IF NOT EXISTS keys (h TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS goog (sub TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS creators (uid TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS maps (id TEXT PRIMARY KEY, uid TEXT, name TEXT, rule TEXT, pub INTEGER, n INTEGER, at INTEGER, data TEXT); CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT); CREATE TABLE IF NOT EXISTS pics (id TEXT PRIMARY KEY, at INTEGER, data BLOB); CREATE TABLE IF NOT EXISTS moved (old TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS ranks (uid TEXT PRIMARY KEY, nick TEXT, rp INTEGER, at INTEGER); CREATE INDEX IF NOT EXISTS ranks_rp ON ranks (rp DESC); CREATE TABLE IF NOT EXISTS games (uid TEXT, at INTEGER, data TEXT, PRIMARY KEY (uid, at)) WITHOUT ROWID; CREATE TABLE IF NOT EXISTS drafts (uid TEXT, k TEXT, at INTEGER, data TEXT, PRIMARY KEY (uid, k)) WITHOUT ROWID;');
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     this.on = new Map(); this.rooms = new Map(); // uid -> socket, lobby code -> uid; rebuilt after a nap
     for (const ws of ctx.getWebSockets()) { const a = ws.deserializeAttachment(); if (a && a.uid) { this.on.set(a.uid, ws); if (a.room) this.rooms.set(a.room, a.uid); } }
@@ -67,8 +76,36 @@ export class Hub extends DurableObject {
   async owns(uid, key) { if (!isUid(uid) || !isKey(key)) return false; const r = this.one('SELECT uid FROM keys WHERE h = ?', await hash(key)); return !!r && r.uid === uid; }
   /** the first computer that shows a UID owns it */
   async claim(uid, key) { if (!isUid(uid) || !isKey(key)) return false; const h = await hash(key), r = this.one('SELECT uid FROM keys WHERE h = ?', h); if (r) return r.uid === uid; if (this.one('SELECT uid FROM keys WHERE uid = ?', uid)) return false; this.sql.exec('INSERT INTO keys VALUES (?, ?)', h, uid); return true; }
-  async save(uid, key, profile) { if (!(await this.claim(uid, key))) return { err: 'kalit' }; if (!profile || typeof profile !== 'object') return { err: 'xato' }; this.sql.exec('INSERT OR REPLACE INTO acc VALUES (?, ?, ?)', uid, JSON.stringify(profile), Date.now()); return { ok: 1 }; }
-  async login(key) { if (!isKey(key)) return { err: 'kalit' }; const r = this.one('SELECT uid FROM keys WHERE h = ?', await hash(key)); if (!r) return { err: 'kalit' }; const a = this.one('SELECT profile FROM acc WHERE uid = ?', r.uid); return { uid: r.uid, key, creator: this.isCreator(r.uid), profile: a ? JSON.parse(a.profile) : null }; }
+  async save(uid, key, profile) { if (!(await this.claim(uid, key))) return { err: 'kalit' }; if (!profile || typeof profile !== 'object') return { err: 'xato' }; const { log, ...p } = profile; this.addGames(uid, log);
+    const a = this.one('SELECT profile FROM acc WHERE uid = ?', uid); this.sql.exec('INSERT OR REPLACE INTO acc VALUES (?, ?, ?)', uid, JSON.stringify(a ? this.merge(JSON.parse(a.profile), p) : p), Date.now()); this.place(uid); return { ok: 1 }; }
+  /** the list of the best is a small table of its own; it is written only when something in it changed */
+  place(uid) { const p = this.profile(uid); if (!p || !p.rp) return; const rp = Math.max(0, Math.min(99999, Math.round(+p.rp) || 0)), nick = String(p.nick || '').slice(0, 16), l = this.one('SELECT nick, rp FROM ranks WHERE uid = ?', uid); if (!l || l.rp !== rp || l.nick !== nick) this.sql.exec('INSERT OR REPLACE INTO ranks VALUES (?, ?, ?, ?)', uid, nick, rp, Date.now()); }
+  async top(uid, key) { const l = this.sql.exec('SELECT uid, nick, rp FROM ranks ORDER BY rp DESC, at LIMIT 100').toArray(), me = (await this.owns(uid, key)) ? this.one('SELECT rp FROM ranks WHERE uid = ?', uid) : null; return { list: l.map((r) => ({ nick: r.nick, rp: r.rp, me: me && r.uid === uid ? 1 : 0 })), n: this.one('SELECT COUNT(*) AS n FROM ranks').n, my: me ? this.one('SELECT COUNT(*) AS n FROM ranks WHERE rp > ?', me.rp).n + 1 : 0 }; }
+  /** two records of one player: names and settings of the later one; what was earned only ever grows, so an old page or an old copy of the game cannot wipe it */
+  merge(old, now) {
+    const o = (now.at || 0) >= (old.at || 0) ? { ...old, ...now } : { ...now, ...old }, top = (a, b) => Math.max(+a || 0, +b || 0), s = {}; for (const k of Object.keys({ ...old.stats, ...now.stats }).slice(0, 60)) s[k] = top((old.stats || {})[k], (now.stats || {})[k]);
+    return { ...o, xp: top(old.xp, now.xp), rpBest: top(old.rpBest, now.rpBest), at: top(old.at, now.at), stats: s, done: [...new Set([...(Array.isArray(old.done) ? old.done : []), ...(Array.isArray(now.done) ? now.done : [])])].slice(0, 200) };
+  }
+  // ---- finished matches, one row each; the newest 1000 of a player are kept
+  addGames(uid, log) {
+    if (!Array.isArray(log)) return; let n = 0; const t = Date.now() + 864e5;
+    for (const g of log.slice(0, 60)) { if (!g || !Number.isSafeInteger(g.at) || g.at < 1e12 || g.at > t) continue; const o = { m: String(g.m || '').slice(0, 8), n: String(g.n || '').slice(0, 28), w: g.w ? 1 : 0 }; for (const k of ['k', 'b', 'p', 't', 's', 'x', 'v']) o[k] = Math.max(0, Math.min(1e6, Math.round(+g[k]) || 0)); n += this.sql.exec('INSERT OR IGNORE INTO games VALUES (?, ?, ?)', uid, g.at, JSON.stringify(o)).rowsWritten; }
+    if (n) this.sql.exec('DELETE FROM games WHERE uid = ? AND at < (SELECT at FROM games WHERE uid = ? ORDER BY at DESC LIMIT 1 OFFSET 999)', uid, uid);
+  }
+  log(uid, before = 9e15, n = 50) { return this.sql.exec('SELECT at, data FROM games WHERE uid = ? AND at < ? ORDER BY at DESC LIMIT ?', uid, before, n).toArray().map((r) => ({ ...JSON.parse(r.data), at: r.at })); }
+  async games(uid, key, before) { if (!(await this.owns(uid, key))) return { err: 'kalit' }; return { list: this.log(uid, Number.isFinite(before) ? before : 9e15), n: this.one('SELECT COUNT(*) AS n FROM games WHERE uid = ?', uid).n }; }
+  profile(uid) { const a = this.one('SELECT profile FROM acc WHERE uid = ?', uid), log = this.log(uid); return a ? { ...JSON.parse(a.profile), log } : null; }
+  // ---- unfinished maps, seen only by their owner. A deleted one stays as an empty row, so another computer does not bring it back.
+  async drafts(uid, key, have) {
+    if (!(await this.owns(uid, key))) return { err: 'kalit' }; const h = have && typeof have === 'object' ? have : {}, rows = this.sql.exec('SELECT k, at, data FROM drafts WHERE uid = ?', uid).toArray(), at = new Map(rows.map((r) => [r.k, r.at]));
+    return { list: rows.filter((r) => r.at > (+h[r.k] || 0) && (r.data || h[r.k])).map((r) => ({ k: r.k, at: r.at, data: r.data ? JSON.parse(r.data) : null })), want: Object.keys(h).slice(0, 300).filter((k) => +h[k] > (at.get(k) || 0)) };
+  }
+  async draftSave(uid, key, k, at, data) {
+    if (!(await this.claim(uid, key))) return { err: 'kalit' }; if (typeof k !== 'string' || !/^[\w-]{1,40}$/.test(k) || !Number.isSafeInteger(at) || at < 1 || at > Date.now() + 864e5 || (data && (typeof data !== 'object' || !Array.isArray(data.objs)))) return { err: 'xato' };
+    const was = this.one('SELECT at FROM drafts WHERE uid = ? AND k = ?', uid, k); if (was && was.at >= at) return { ok: 1 }; if (!was && this.one('SELECT COUNT(*) AS n FROM drafts WHERE uid = ?', uid).n >= 200) return { err: 'joy' };
+    this.sql.exec('INSERT OR REPLACE INTO drafts VALUES (?, ?, ?, ?)', uid, k, at, data ? JSON.stringify(data) : null); return { ok: 1 };
+  }
+  async login(key) { if (!isKey(key)) return { err: 'kalit' }; const r = this.one('SELECT uid FROM keys WHERE h = ?', await hash(key)); if (!r) return { err: 'kalit' }; return { uid: r.uid, key, creator: this.isCreator(r.uid), profile: this.profile(r.uid) }; }
   // ---- creators: maps for everyone and the rules of the game
   isCreator(uid) { return !!this.one('SELECT uid FROM creators WHERE uid = ?', uid); }
   async allowed(uid, key) { return (await this.owns(uid, key)) && this.isCreator(uid); }
@@ -98,10 +135,42 @@ export class Hub extends DurableObject {
   /** known Google account: its saved player comes back. New one: the player on this computer is tied to it. */
   async google(sub, name, uid, key, profile) {
     const g = this.one('SELECT uid FROM goog WHERE sub = ?', sub);
-    if (g) { const k = rnd(20), a = this.one('SELECT profile FROM acc WHERE uid = ?', g.uid); this.sql.exec('INSERT INTO keys VALUES (?, ?)', await hash(k), g.uid); return { uid: g.uid, key: k, name, old: 1, creator: this.isCreator(g.uid), profile: a ? JSON.parse(a.profile) : null }; }
+    if (g) { const k = rnd(20); this.sql.exec('INSERT INTO keys VALUES (?, ?)', await hash(k), g.uid); return { uid: g.uid, key: k, name, old: 1, creator: this.isCreator(g.uid), profile: this.profile(g.uid) }; }
     if (!(await this.claim(uid, key))) return { err: 'kalit' }; let u = uid, k = key, fresh = 0;
     if (this.one('SELECT sub FROM goog WHERE uid = ?', uid)) { u = rnd(8); k = rnd(20); fresh = 1; await this.claim(u, k); } // this player already belongs to someone else's Google
     this.sql.exec('INSERT INTO goog VALUES (?, ?)', sub, u); if (!fresh && profile) await this.save(u, k, profile); return { uid: u, key: k, name, fresh };
+  }
+  // ---- moving house: the owner of the game copies the players of an old address into a new one. Both ends ask for the creator's code.
+  // Nothing is deleted at the old address, and doing it twice changes nothing: records are merged, rows that exist stay.
+  async owner(code) { return typeof code === 'string' && code.length <= 40 && (await hash(code)) === CREATOR; }
+  async takeOut(code, kind, after) {
+    if (!(await this.owner(code))) return { err: 'kod' }; after = String(after || ''); const all = (q, ...a) => this.sql.exec(q, ...a).toArray();
+    if (kind === 'acc') {
+      const l = all('SELECT uid FROM (SELECT uid FROM keys UNION SELECT uid FROM acc) WHERE uid > ? ORDER BY uid LIMIT 10', after).map((r) => r.uid);
+      return { list: l.map((uid) => { const a = this.one('SELECT profile FROM acc WHERE uid = ?', uid); return { uid, profile: a ? JSON.parse(a.profile) : null, keys: all('SELECT h FROM keys WHERE uid = ?', uid).map((r) => r.h), goog: all('SELECT sub FROM goog WHERE uid = ?', uid).map((r) => r.sub), creator: this.isCreator(uid), games: all('SELECT at, data FROM games WHERE uid = ?', uid) }; }), next: l.length === 10 ? l[9] : '' };
+    }
+    if (kind !== 'maps' && kind !== 'drafts') return { err: 'xato' };
+    const id = kind === 'maps' ? 'id' : "uid || ' ' || k", out = []; let next = after, size = 0;
+    for (;;) { const r = this.one(`SELECT *, ${id} AS pos FROM ${kind} WHERE ${id} > ? ORDER BY ${id} LIMIT 1`, next); if (!r) return { list: out, next: '' }; const { pos, ...row } = r; size += (row.data || '').length + 200; if (out.length && size > 3e6) return { list: out, next }; out.push(row); next = pos; if (out.length >= 50) return { list: out, next }; }
+  }
+  async putIn(code, kind, list) {
+    if (!(await this.owner(code))) return { err: 'kod' }; if (!Array.isArray(list) || list.length > 50) return { err: 'xato' }; let n = 0; const to = (uid) => (this.one('SELECT uid FROM moved WHERE old = ?', uid) || { uid }).uid, num = (v) => (Number.isSafeInteger(v) ? v : 0);
+    for (const q of list) {
+      if (!q || !isUid(q.uid)) continue;
+      if (kind === 'acc') {
+        const keys = (Array.isArray(q.keys) ? q.keys : []).filter((h) => /^[0-9a-f]{64}$/.test(h)), subs = (Array.isArray(q.goog) ? q.goog : []).map(String); let uid = to(q.uid);
+        for (const s of subs) { const g = this.one('SELECT uid FROM goog WHERE sub = ?', s); if (g) { uid = g.uid; break; } } // the same Google already plays here: both records become one
+        const same = keys.some((h) => (this.one('SELECT uid FROM keys WHERE h = ?', h) || {}).uid === uid); if (uid === q.uid && !same && this.one('SELECT uid FROM keys WHERE uid = ?', uid)) continue; // this UID belongs to somebody else here
+        if (uid !== q.uid) this.sql.exec('INSERT OR REPLACE INTO moved VALUES (?, ?)', q.uid, uid);
+        for (const h of keys) this.sql.exec('INSERT OR IGNORE INTO keys VALUES (?, ?)', h, uid); for (const s of subs) this.sql.exec('INSERT OR IGNORE INTO goog VALUES (?, ?)', s, uid); if (q.creator === true) this.sql.exec('INSERT OR IGNORE INTO creators VALUES (?)', uid);
+        if (q.profile && typeof q.profile === 'object') { const a = this.one('SELECT profile FROM acc WHERE uid = ?', uid), v = JSON.stringify(a ? this.merge(JSON.parse(a.profile), q.profile) : q.profile); if (!a || a.profile !== v) this.sql.exec('INSERT OR REPLACE INTO acc VALUES (?, ?, ?)', uid, v, Date.now()); this.place(uid); }
+        for (const g of (Array.isArray(q.games) ? q.games : []).slice(0, 1000)) if (g && num(g.at) && typeof g.data === 'string') this.sql.exec('INSERT OR IGNORE INTO games VALUES (?, ?, ?)', uid, g.at, g.data);
+      } else if (kind === 'maps') { if (!isUid(q.id) || typeof q.data !== 'string') continue; const was = this.one('SELECT at FROM maps WHERE id = ?', q.id); if (was && was.at >= num(q.at)) continue; this.sql.exec('INSERT OR REPLACE INTO maps VALUES (?, ?, ?, ?, ?, ?, ?, ?)', q.id, to(q.uid), String(q.name || ''), String(q.rule || ''), q.pub ? 1 : 0, num(q.n), num(q.at), q.data); }
+      else if (kind === 'drafts') { const uid = to(q.uid), was = this.one('SELECT at FROM drafts WHERE uid = ? AND k = ?', uid, String(q.k)); if (was && was.at >= num(q.at)) continue; this.sql.exec('INSERT OR REPLACE INTO drafts VALUES (?, ?, ?, ?)', uid, String(q.k), num(q.at), typeof q.data === 'string' ? q.data : null); }
+      else return { err: 'xato' };
+      n++;
+    }
+    return { ok: 1, n };
   }
   // ---- live messages
   fetch() { const [a, b] = Object.values(new WebSocketPair()); this.ctx.acceptWebSocket(b); return new Response(null, { status: 101, webSocket: a }); }

@@ -1,6 +1,6 @@
 // Elements: Battle - maps made in the workspace: what a map is, what may stand on it, and the rules a creator can change for everyone.
 import { clamp } from './engine.js';
-import { cleanName } from './profile.js';
+import { cleanName, P } from './profile.js';
 /** what can be placed. r: rough size, used by the editor to pick things up; g: group in the palette */
 export const KIND = {
   house: { n: 'Uy', r: 4, g: 'Binolar' }, villa: { n: 'Katta uy', r: 6, g: 'Binolar' }, store: { n: 'Ombor', r: 9, g: 'Binolar' }, tower: { n: 'Minora', r: 3, g: 'Binolar' }, wall: { n: 'Tosh devor', r: 3, g: 'Binolar' }, column: { n: 'Ustun', r: 1.5, g: 'Binolar' }, crate: { n: 'Quti', r: 1.2, g: 'Binolar' }, torch: { n: 'Mash‘ala', r: 1.5, g: 'Binolar' },
@@ -30,11 +30,16 @@ export function mapMode(m) {
   if (m.rule === 'wave') return { ...base, id: 'wave', bots: 0, waves: 10 };
   return { ...base, id: 'free', bots: m.bots };
 }
-// ---- drafts live in this browser; published maps on the server
-const KEY = 'elements-battle-maps';
-export const drafts = () => { try { const l = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(l) ? l.map((q) => ({ ...cleanMap(q), key: String(q.key || ''), pub: !!q.pub })).filter((q) => q.key) : []; } catch { return []; } };
-export function keepDraft(m) { const l = drafts().filter((q) => q.key !== m.key); l.unshift(m); try { localStorage.setItem(KEY, JSON.stringify(l.slice(0, 40))); return true; } catch { return false; } }
-export function dropDraft(key) { try { localStorage.setItem(KEY, JSON.stringify(drafts().filter((q) => q.key !== key))); } catch { /* private window */ } }
+// ---- drafts: kept in this browser at once and in the player's account on the server a little later (account.js)
+const KEY = 'elements-battle-maps', GONE = KEY + '-gone', read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } }, write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+let told = () => {}; export const onDraft = (f) => { told = f; };
+const every = () => { const l = read(KEY, []); return Array.isArray(l) ? l.map((q) => ({ ...cleanMap(q), key: String(q.key || ''), pub: !!q.pub, at: +q.at || 1, own: String(q.own || '') })).filter((q) => q.key) : []; }, mine = (q) => !q.own || q.own === P.code;
+export const drafts = () => every().filter(mine);
+/** quiet: the draft came from the server and keeps its time */
+export function keepDraft(m, quiet) { const l = every().filter((q) => q.key !== m.key), n = { ...m, own: P.code, at: quiet ? m.at : Date.now() }; l.unshift(n); const my = l.filter(mine).slice(0, 60), ok = write(KEY, [...my, ...l.filter((q) => !mine(q))]); if (!quiet) told(); return ok; }
+export function dropDraft(key, quiet) { write(KEY, every().filter((q) => q.key !== key)); if (quiet) return; const g = read(GONE, {}); g[P.code + key] = Date.now(); write(GONE, g); told(); }
+/** what this computer has, for the server: key -> time of the last change; deleted ones too */
+export function draftTimes() { const h = {}, g = read(GONE, {}); for (const k in g) if (k.startsWith(P.code)) h[k.slice(P.code.length)] = g[k]; for (const q of drafts()) h[q.key] = Math.max(h[q.key] || 0, q.at); return h; }
 
 // ---- the numbers of the game a creator may change for all players
 export const RULES = [['hp', 'Salomatlik'], ['run', 'Yugurish tezligi'], ['sprint', 'Shift bilan tezlik'], ['jumpV', 'Sakrash kuchi'], ['gravity', 'Tortishish kuchi'], ['dmgScale', 'Zarba kuchi'], ['botDmg', 'Botlar zarbasi'], ['bots', 'Katta zonada botlar soni'], ['monsters', 'Maxluqlar soni'], ['energyRegen', 'Quvvat tiklanishi'], ['abilityCd', 'E kuchini kutish (soniya)'], ['switchCd', 'Unsur almashtirishni kutish'], ['avatarKills', 'Avatar uchun g‘alabalar'], ['avatarTime', 'Avatar vaqti (soniya)'], ['zonePace', 'Zona tezligi']];

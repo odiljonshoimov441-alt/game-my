@@ -1,5 +1,5 @@
 // Elements: Battle - the fighters. One body per element (plus the Avatar), sharing one skeleton and one set of clips.
-import { THREE, CHEAP } from './engine.js';
+import { THREE, CHEAP, lazy } from './engine.js';
 import { ELCOL } from './elements.js';
 import { lib } from './models.js';
 import { paintMat } from './skinmat.js';
@@ -56,7 +56,7 @@ export const MOVES = {
 export { EMOTES };
 const MIX = new Float32Array(18);
 export function makeChar(el, variant = 0) {
-  const root = new G.Group(), body = new G.Group(); root.add(body);
+  const root = lazy(new G.Group()), body = new G.Group(); root.add(body);
   const skins = {}, hands = [new G.Group(), new G.Group()]; hands.forEach((h, i) => { h.position.set(i ? 0.3 : -0.3, 1.2, 0.3); root.add(h); });
   const ch = { root, body, hands, el: null, cur: null, w: [1, 0, 0], cast: 0, die: 0, flash: 0, far: false, swimW: 0, v: new G.Vector3(), mv: null, mvW: 0, combo: 0, airW: 0, lead: 1, land: 0, landA: 0, crW: 0, flip: 0, vy: 0, em: null, roll: 0, hit: 0, hitS: 1, idleT: 0, idleN: Math.random() * 6, lean: 0, dieK: 0, tk: null, mvA: 0, back: false, acc: 0, spd: 0, ft: [new G.Vector3(), new G.Vector3()], fist: 0 };
   /** start the next fighting move of a set; returns it so the shot can leave at the right moment */
@@ -67,10 +67,12 @@ export function makeChar(el, variant = 0) {
   ch.feet = () => { root.updateMatrixWorld(true); return ['rFoot', 'lFoot'].map((n, i) => { const v = ch.ft[i], b = ch.cur.B[n]; if (b) root.worldToLocal(b.getWorldPosition(v)); return v; }); };
   ch.emote = (n) => { ch.idleT = 0; ch.em = EMOTES[n] ? { n, t: 0 } : null; };
   ch.setEl = (e) => { // e: an element, or 'avatar'
-    ch.el = e; if (!skins[e]) { skins[e] = makeSkin(e, variant); body.add(skins[e].model); }
+    ch.el = e; if (!skins[e]) { skins[e] = makeSkin(e, variant); lazy(skins[e].model); body.add(skins[e].model); ch.dark = null; }
     for (const k in skins) skins[k].model.visible = k === e; ch.cur = skins[e]; ch.setLod(ch.far, true);
   };
   ch.setLod = (far, force) => { if (ch.far === far && !force) return; ch.far = far; const L = ch.cur.lods; if (L[1].length) { L[0].forEach((m) => { m.visible = !far; }); L[1].forEach((m) => { m.visible = far; }); } };
+  /** whether the body throws a shadow: far ones need not */
+  ch.shade = (on) => { if (ch.dark === on) return; ch.dark = on; for (const k in skins) skins[k].model.traverse((o) => { if (o.isMesh) o.castShadow = on && !CHEAP; }); };
   ch.dispose = () => { for (const k in skins) { skins[k].mixer.stopAllAction(); skins[k].mats.forEach((m) => m.dispose()); skins[k].model.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); }); } };
   ch.setEl(el);
   /** st: speed (m/s), air, glide, crouch, dead, t, cast, swim, sw (0..1 element switch progress, 0 = none), avatar */
@@ -85,8 +87,8 @@ export function makeChar(el, variant = 0) {
     if (acts.idle) acts.idle.setEffectiveWeight(ch.w[0]); if (acts.walk) { acts.walk.setEffectiveWeight(ch.w[1]); acts.walk.timeScale = G.MathUtils.clamp(sp / 2, 0.7, 1.8) * way; } if (acts.run) { acts.run.setEffectiveWeight(ch.w[2]); acts.run.timeScale = G.MathUtils.clamp(sp / 6, 0.8, 1.6) * way; }
     mixer.update(st.air ? dt * 0.25 : dt);
     ch.cast = Math.max(0, ch.cast - dt * 3); ch.flash = Math.max(0, ch.flash - dt * 5); mats.forEach((m) => { if (m.userData.u) { m.userData.u.uFlash.value = ch.flash * 0.16; m.userData.u.uGlow.value = 1.4 + Math.sin(st.t * 3) * 0.4; } });
-    ch.swimW += ((st.swim ? 1 : 0) - ch.swimW) * (1 - Math.exp(-7 * dt));
-    const mv = st.swim ? Math.min(1, st.speed / 2.2) : 0, sW = ch.swimW, sway = Math.sin(st.t * 1.7) * 0.06, ez = (r) => 1 - Math.exp(-r * dt), free = !st.dead && !st.swim && !(st.sw > 0);
+    ch.nkW = (ch.nkW || 0) + ((st.nok && !st.dead ? 1 : 0) - (ch.nkW || 0)) * (1 - Math.exp(-7 * dt)); ch.swimW += ((st.swim ? 1 : 0) - ch.swimW) * (1 - Math.exp(-7 * dt));
+    const mv = st.swim ? Math.min(1, st.speed / 2.2) : 0, sW = ch.swimW, sway = Math.sin(st.t * 1.7) * 0.06, ez = (r) => 1 - Math.exp(-r * dt), free = !st.dead && !st.swim && !st.nok && !(st.sw > 0);
     // --- what the body is doing besides the walk cycle
     const air = st.air && !st.swim; if (air && !ch.wasAir) { ch.lead = -ch.lead; ch.land = 0; } if (!air && ch.wasAir && !st.swim) { ch.land = 1; ch.landA = clamp01(-ch.vy / 12) * 0.85 + 0.15; if (ch.vy < -12.5 && (st.speed || 0) > 3) { ch.roll = 0.001; ch.land = 0; } } if (ch.roll > 0) { ch.roll += dt / 0.6; if (ch.roll >= 1 || air || st.dead) ch.roll = 0; } ch.wasAir = air; if (air) ch.vy = st.vy || 0;
     ch.airW += ((air && !st.glide ? 1 : 0) - ch.airW) * ez(air ? 20 : 14); ch.land = Math.max(0, ch.land - dt / (0.24 + ch.landA * 0.2)); ch.crW += ((st.crouch && free && !air ? 1 : 0) - ch.crW) * ez(12);
@@ -100,17 +102,21 @@ export function makeChar(el, variant = 0) {
     const up01 = clamp01(ch.vy / 7), dn01 = clamp01(-ch.vy / 9), aW = ch.airW * (ch.flip > 0 ? 0 : 1);
     if (st.dead) { ch.die = Math.min(1, ch.die + dt * 2.4); const e = 1 - (1 - ch.die) ** 2, h = e * Math.PI / 2 * 0.96; body.rotation.set(ch.dieK === 0 ? -h : ch.dieK === 1 ? h : 0, ch.dieK === 2 ? e * 0.8 : 0, ch.dieK === 2 ? h : 0); body.position.set(0, e * (ch.dieK === 2 ? 0.26 : 0.14), 0); }
     else {
-      ch.die = 0; const jet = air && st.boost > 0, tl = E && E.tk ? eW * X.tilt : st.swim ? 0.3 + mv * 1.02 : st.glide ? (st.el === 'water' ? 0.12 : 0.62) : jet ? 0.75 : air ? 0.05 + up01 * 0.16 * Math.min(1, st.speed / 4) - dn01 * 0.06 : pose[16] * W * 0.6 + ch.crW * 0.24 + land * 0.22 + (X ? eW * (X.tilt || 0) : 0) - Math.sin(ch.hit * Math.PI) * 0.16 + (free && !air ? G.MathUtils.clamp(ch.acc * 0.012, -0.2, 0.16) * (1 - W * 0.6) + ch.spr * 0.13 : 0);
+      ch.die = 0; const jet = air && st.boost > 0, tl = st.nok ? 1.22 : E && E.tk ? eW * X.tilt : st.swim ? 0.3 + mv * 1.02 : st.glide ? (st.el === 'water' ? 0.12 : 0.62) : jet ? 0.75 : air ? 0.05 + up01 * 0.16 * Math.min(1, st.speed / 4) - dn01 * 0.06 : pose[16] * W * 0.6 + ch.crW * 0.24 + land * 0.22 + (X ? eW * (X.tilt || 0) : 0) - Math.sin(ch.hit * Math.PI) * 0.16 + (free && !air ? G.MathUtils.clamp(ch.acc * 0.012, -0.2, 0.16) * (1 - W * 0.6) + ch.spr * 0.13 : 0);
       ch.tilt = (ch.tilt || 0) + (tl - (ch.tilt || 0)) * ez(E && E.tk ? 30 : M || land ? 16 : 9);
       const fl = ch.flip > 0 ? sm01(ch.flip) * Math.PI * 2 : ch.roll > 0 ? sm01(ch.roll) * Math.PI * 2 : X ? X.flip || 0 : 0, tr = angD(root.rotation.y, ch.ry ?? root.rotation.y) / Math.max(dt, 1e-3); ch.ry = root.rotation.y; ch.lean += (Math.max(-0.22, Math.min(0.22, -tr * 0.06)) * smooth(sp, 3, 6) - ch.lean) * ez(7); body.rotation.set(ch.tilt + fl, (st.sw > 0 ? st.sw * st.sw * Math.PI * 4 : 0) + spin + (X && X.yaw ? yawBack(X.yaw, eW, E.t) : 0), mv * Math.sin(st.t * 4.2) * 0.16 + ch.lean + (X ? (X.roll || 0) * eW : 0));
-      body.position.y = sW * (mv * 1.12 + sway) + (st.sw > 0 ? Math.sin(st.sw * Math.PI) * 0.35 : 0) - drop + (fl ? 0.95 * (1 - Math.cos(fl)) : 0) + (X ? (X.y || 0) * eW : 0); body.position.z = -sW * mv * 0.75 - (fl ? 0.95 * Math.sin(fl) : 0) - Math.sin(ch.tilt) * 0.93 * Math.min(1, ch.crW * 0.75 + W * 0.45 + land * 2 + (E ? E.tk ? 1 : 0.9 : 0)); body.position.x = 0;
+      const nk = ch.nkW; body.position.y = nk * 0.17 + sW * (mv * 1.12 + sway) + (st.sw > 0 ? Math.sin(st.sw * Math.PI) * 0.35 : 0) - drop + (fl ? 0.95 * (1 - Math.cos(fl)) : 0) + (X ? (X.y || 0) * eW : 0); body.position.z = -sW * mv * 0.75 - (fl ? 0.95 * Math.sin(fl) : 0) - Math.sin(ch.tilt) * 0.93 * Math.min(1, nk + ch.crW * 0.75 + W * 0.45 + land * 2 + (E ? E.tk ? 1 : 0.9 : 0)); body.position.x = 0;
     }
     if (!st.dead && !st.lite && B.rArm) {
       const LL = B.rLeg && B.rFoot ? legLen(ch) : null, legs = (s, y, z, w, x = 0.1) => { if (LL && w > 0.02) legIK(ch, s > 0 ? B.lUp : B.rUp, s > 0 ? B.lLeg : B.rLeg, s > 0 ? B.lFoot : B.rFoot, LL, s * x, y, z, w); };
       const F = LL ? LL.a + LL.b : 0.85, stand = -F * 0.995 + drop + 0.93 * (1 - Math.cos(ch.tilt)), hz = body.position.z + Math.sin(ch.tilt) * 0.93;
       const gW = free && !air && !E && ch.roll <= 0 && ch.crW < 0.5 ? ch.w[2] + ch.w[1] * 0.75 : 0; if (gW > 0.02) stride(ch, gW, W, ch.w[2]);
       const trickLegs = () => { SPACE = _sp.setFromEuler(_eu.set(0, body.rotation.y, 0)); for (const s of [1, -1]) { const g = (s > 0 ? X.L : X.R) || [0.12, 0, s * 0.05]; legs(s, stand + g[1], g[2] - (X.yaw ? 0 : hz), eW, g[0]); } SPACE = null; };
-      if (sW > 0.05) { // front crawl when moving, treading water when still
+      if (ch.nkW > 0.05) { // on hands and knees
+        const p = (ch.cr = (ch.cr || 0) + dt * (st.speed || 0) * 4.2), k = ch.nkW, m2 = Math.min(1, st.speed || 0);
+        for (const s of [1, -1]) { const a = Math.sin(p + (s > 0 ? 0 : Math.PI)) * m2, lift2 = Math.max(0, Math.cos(p + (s > 0 ? 0 : Math.PI))) * m2; aimBone(ch, s > 0 ? B.lArm : B.rArm, s * 0.28, -0.85 + lift2 * 0.25, 0.25 + a * 0.45, k); aimBone(ch, s > 0 ? B.lFore : B.rFore, s * 0.05, -0.75 + lift2 * 0.3, 0.55 + a * 0.2, k); aimBone(ch, s > 0 ? B.lUp : B.rUp, s * 0.16, -0.95, 0.2 - a * 0.45, k); aimBone(ch, s > 0 ? B.lLeg : B.rLeg, s * 0.08, -0.12 + lift2 * 0.12, -1, k); }
+        if (B.head) aimBone(ch, B.head, 0, 0.55, 0.9, k * 0.8);
+      } else if (sW > 0.05) { // front crawl when moving, treading water when still
         const a = st.t * 4.2, tr = st.t * 3;
         for (const s of [1, -1]) { // s = 1 left
           const ph = a + (s > 0 ? 0 : Math.PI), arm = s > 0 ? B.lArm : B.rArm, fore = s > 0 ? B.lFore : B.rFore, up = s > 0 ? B.lUp : B.rUp, leg = s > 0 ? B.lLeg : B.rLeg;

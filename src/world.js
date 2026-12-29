@@ -1,5 +1,5 @@
 // Elements: Battle - the island. Terrain, forests, villages, temple, water, collision grid.
-import { THREE, clamp, lerp, CHEAP, glow, fx } from './engine.js';
+import { THREE, clamp, lerp, CHEAP, glow, fx, splitCrowd } from './engine.js';
 import { makeTextures, surface, groundMat, makeSkyDome, makeWater, makeForest, makeGrass, makeRain, U as SKYU, SUN } from './nature.js';
 import { ELCOL, EL } from './elements.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -247,7 +247,7 @@ function buildWorld(scene, renderer) {
   }
 
   // ---- crates
-  const putCrates = () => { if (!crates.length) return; const cm = new G.InstancedMesh(mergeGeometries([box(0.94, 0.94, 0.94, 0, 0, 0, 0xa8834f, 0), ...[-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [box(1, 0.12, 0.12, 0, a * 0.45, b * 0.45, 0x7d5c36, 0), box(0.12, 1, 0.12, a * 0.45, 0, b * 0.45, 0x7d5c36, 0), box(0.12, 0.12, 1, a * 0.45, b * 0.45, 0, 0x7d5c36, 0)]))]), surface('wood', 0.8, 0.03, { roughness: 0.8 }), crates.length); const m4 = new G.Matrix4(), q = new G.Quaternion(), e = new G.Euler(); crates.forEach((c, i) => { e.set(0, c.r, 0); q.setFromEuler(e); m4.compose(new G.Vector3(c.x, c.y + c.s * 0.5, c.z), q, new G.Vector3(c.s, c.s, c.s)); cm.setMatrixAt(i, m4); }); cm.castShadow = !CHEAP; cm.receiveShadow = !CHEAP; into.add(cm); };
+  const putCrates = () => { if (!crates.length) return; const cm = new G.InstancedMesh(mergeGeometries([box(0.94, 0.94, 0.94, 0, 0, 0, 0xa8834f, 0), ...[-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [box(1, 0.12, 0.12, 0, a * 0.45, b * 0.45, 0x7d5c36, 0), box(0.12, 1, 0.12, a * 0.45, 0, b * 0.45, 0x7d5c36, 0), box(0.12, 0.12, 1, a * 0.45, b * 0.45, 0, 0x7d5c36, 0)]))]), surface('wood', 0.8, 0.03, { roughness: 0.8 }), crates.length); const m4 = new G.Matrix4(), q = new G.Quaternion(), e = new G.Euler(); crates.forEach((c, i) => { e.set(0, c.r, 0); q.setFromEuler(e); m4.compose(new G.Vector3(c.x, c.y + c.s * 0.5, c.z), q, new G.Vector3(c.s, c.s, c.s)); cm.setMatrixAt(i, m4); }); cm.castShadow = !CHEAP; cm.receiveShadow = !CHEAP; splitCrowd(cm, 90, into); };
   putCrates();
 
   // ---- trees (two instanced kinds) and rocks
@@ -262,7 +262,7 @@ function buildWorld(scene, renderer) {
   const forest = makeForest(root, renderer, trees, WORK ? 500 : 0), grass = makeGrass(root, sample), rain = makeRain(root);
   const rockG = (() => { const g = new G.IcosahedronGeometry(1, CHEAP ? 1 : 4), p = g.attributes.position, v = new G.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); let d = 1 + (vn(v.x * 1.6 + 9, v.z * 1.6 + v.y * 2.1) - 0.5) * 0.75; for (const [a, b, c, k] of [[0.8, 0.5, 0.2, 0.72], [-0.6, 0.6, 0.5, 0.7], [0.1, 0.3, -0.95, 0.74], [-0.3, 0.95, -0.1, 0.62], [0.2, 0.1, 0.97, 0.75]]) { const e = (v.x * a + v.y * b + v.z * c) * d; if (e > k) d *= k / e * 0.85 + 0.15; } d += (vn(v.x * 5 + 3, v.z * 5 + v.y * 6) - 0.5) * 0.12; v.multiplyScalar(d); p.setXYZ(i, v.x, v.y, v.z); } const m = mergeVertices((g.deleteAttribute('uv'), g.deleteAttribute('normal'), g), 1e-4); m.computeVertexNormals(); return colorize(m, 0x9a9184, 0); })();
   const rocks = []; for (let i = 0; i < (WORK ? 0 : BIG ? 1700 : 700); i++) { const a = wr() * 6.28, d = Math.sqrt(wr()) * ISL * 0.9, x = Math.cos(a) * d, z = Math.sin(a) * d, y = H(x, z); if (y < 0.5 || siteDist(x, z) < 1.0) continue; rocks.push({ x, y, z, s: 0.5 + Math.pow(wr(), 2) * 3.2, r: wr() * 6 }); }
-  const rockMat = surface('rock', 0.35, 0.12, { roughness: 0.95 }), putRocks = (rocks) => { if (!rocks.length) return; const im = new G.InstancedMesh(rockG, rockMat, rocks.length), m4 = new G.Matrix4(), q = new G.Quaternion(), e = new G.Euler(); rocks.forEach((r, i) => { e.set((wr() - 0.5) * 0.7, r.r, (wr() - 0.5) * 0.7); q.setFromEuler(e); m4.compose(new G.Vector3(r.x, r.y + r.s * 0.12, r.z), q, new G.Vector3(r.s * 1.2, r.s * 0.8, r.s)); im.setMatrixAt(i, m4); if (r.s > 1.3) circ(r.x, r.z, r.s * 0.95, r.y + r.s * 0.9); }); im.castShadow = !CHEAP; im.receiveShadow = !CHEAP; into.add(im); };
+  const rockMat = surface('rock', 0.35, 0.12, { roughness: 0.95 }), putRocks = (rocks) => { if (!rocks.length) return; const im = new G.InstancedMesh(rockG, rockMat, rocks.length), m4 = new G.Matrix4(), q = new G.Quaternion(), e = new G.Euler(); rocks.forEach((r, i) => { e.set((wr() - 0.5) * 0.7, r.r, (wr() - 0.5) * 0.7); q.setFromEuler(e); m4.compose(new G.Vector3(r.x, r.y + r.s * 0.12, r.z), q, new G.Vector3(r.s * 1.2, r.s * 0.8, r.s)); im.setMatrixAt(i, m4); if (r.s > 1.3) circ(r.x, r.z, r.s * 0.95, r.y + r.s * 0.9); }); im.castShadow = !CHEAP; im.receiveShadow = !CHEAP; splitCrowd(im, 90, into); };
   putRocks(rocks);
   // scattered loot
   for (let i = 0; i < (WORK ? 0 : BIG ? 190 : 60); i++) { const a = wr() * 6.28, d = Math.sqrt(wr()) * ISL * 0.85, x = Math.cos(a) * d, z = Math.sin(a) * d; if (H(x, z) > 2.5) lootPts.push({ x, z }); }
@@ -283,7 +283,7 @@ function buildWorld(scene, renderer) {
   const KINDS = { clear: { cover: 0.32, storm: 0, rain: 0, wind: 0.45, dur: 95 }, cloudy: { cover: 0.85, storm: 0.38, rain: 0, wind: 0.85, dur: 45 }, rain: { cover: 1, storm: 1, rain: 1, wind: 1.35, dur: 70 } }, ORDER = ['clear', 'cloudy', 'rain', 'cloudy'];
   const w = { name: 'clear', cover: 0.32, storm: 0, rain: 0, wind: 0.45, wet: 0, flash: 0, next: 9, thunder: 0, i: 0, left: 95 }; let baked = -1, bakeT = 0; const FC = new G.Color(0xb4c8da), FS = new G.Color(0x59646e);
   const world = {
-    root, sun, hemi, water, flames, sunDir: SUN, weather: w, forest,
+    root, sun, hemi, water, flames, sunDir: SUN, weather: w, forest, grass,
     wake() { baked = -1; },
     setWeather(n, now) { w.name = n; w.i = ORDER.indexOf(n); w.left = KINDS[n].dur; if (now) { Object.assign(w, { cover: KINDS[n].cover, storm: KINDS[n].storm, rain: KINDS[n].rain, wind: KINDS[n].wind, wet: KINDS[n].rain }); } },
     update(t, cam, dt, focus, hold) {

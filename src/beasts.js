@@ -1,11 +1,11 @@
 // Elements: Battle - monster bodies and how they move. Built-in ones are posed by code; a Mixamo file uses its own clips.
-import { THREE as G, CHEAP } from './engine.js';
+import { THREE as G, CHEAP, lazy } from './engine.js';
 import { lib } from './models.js';
 import { paintMat } from './skinmat.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 const q = new G.Quaternion(), ax = new G.Vector3(), cl = (v) => Math.max(0, Math.min(1, v)), sm = (a, b, x) => { x = cl((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 export function makeBeast(kind) {
-  const src = lib[kind], root = new G.Group(), body = new G.Group(), model = SkeletonUtils.clone(src.scene), lods = [[], []], mats = []; root.add(body); body.add(model);
+  const src = lib[kind], root = lazy(new G.Group()), body = new G.Group(), model = SkeletonUtils.clone(src.scene), lods = [[], []], mats = []; root.add(body); body.add(model);
   const paint = paintMat(1); let own = false;
   model.traverse((o) => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = !CHEAP; o.frustumCulled = false; if (o.geometry.attributes._pbr) { own = true; o.material = paint; lods[/lod1/.test(o.name) ? 1 : 0].push(o); } });
   mats.push(paint); const B = {}; model.traverse((o) => { if (o.isBone || o.parent) B[o.name] = B[o.name] || o; });

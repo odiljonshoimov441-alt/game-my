@@ -1,14 +1,17 @@
 // Elements: Battle - rules and flow. Logic runs on a fixed step; all gameplay randomness uses rng().
-import { THREE, CHEAP, params, tune, setSeed, rng, rr, clamp, lerp, angLerp, angDiff, fx, fr, createRenderer, glow, Particles, audio, input, installInput } from './engine.js';
+import { THREE, CHEAP, params, tune, setSeed, rng, rr, clamp, lerp, angLerp, angDiff, fx, fr, createRenderer, glow, view, Particles, audio, input, installInput } from './engine.js';
 import { EL, ELNAME, ELCOL, ELDEF, ELJUMP, SUPER, LEVELS, BEAST } from './elements.js';
 import { createFx } from './fx.js';
 import { openWorld, hasWorld, loadMap, WORLD, BIG, LAKES, H, resolve, solidAt, dyn, lootPts, SITES, ISL, ARENA, MAP_SPAN, WATER, stepAt } from './world.js';
 import { loadModels, lib } from './models.js';
 import { makeChar } from './chars.js';
+import { NEAR } from './nature.js';
 import { makeBeast } from './beasts.js';
 import { paintMat } from './skinmat.js';
 import { renderSounds } from './sound.js';
 import { initShots, shotMesh, stone, tornado, scorch, waveMesh, comet, cracks, crown, ribbon, handFx, pebble, rockM } from './shots.js';
+import { LESSONS } from './tutor.js';
+import { rankInfo, badge } from './rank.js';
 import { P, save, addMatch, cleanName } from './profile.js';
 import * as net from './net.js';
 import * as ui from './ui.js';
@@ -97,7 +100,7 @@ function clearMatch() {
   walls.forEach((w) => scene.remove(w.mesh)); walls = []; dyn.length = 0;
   pillars.forEach((p) => scene.remove(p.mesh)); pillars = [];
   loot.forEach((l) => scene.remove(l.mesh)); loot = [];
-  FX.clear(); glowP.clear(); solidP.clear(); SP.clear(); if (debris) debris.clear(); $('feed').innerHTML = ''; $('kcard').classList.remove('show'); S.row = 0; S.rowT = -99; S.spec = null; $('nums').innerHTML = '';
+  FX.clear(); glowP.clear(); solidP.clear(); SP.clear(); if (debris) debris.clear(); $('feed').innerHTML = ''; $('kcard').classList.remove('show'); S.row = 0; S.rowT = -99; S.spec = null; S.vic1 = S.vic2 = false; S.va = undefined; S.out = S.out0 = null; S.near = null; $('hud').classList.remove('fin', 'watch'); $('vict').classList.remove('show'); $('nums').innerHTML = '';
 }
 const LOOTK = { heal: { c: 0x7dff9a, label: '+45 salomatlik' }, armor: { c: 0xffffff, label: '+50 zirh' }, core: { c: 0xd6b0ff, label: '+30 tajriba va to‘liq quvvat' } };
 let propMat = null;
@@ -120,7 +123,7 @@ function landSpot() {
 }
 /** o: { mode: 'br' | 'duel', skip, seed, bots, host, players: [{ pid, nick, el }] }. Every computer in a party builds the same match from the same seed. */
 function startMatch(o = {}) {
-  S.md = o.map ? mapMode(o.map) : modeOf(o.mode === 'map' ? 'br' : o.mode); const md = S.md, field = md.id === 'team' || md.id === 'wave' || md.id === 'free';
+  S.md = o.map ? mapMode(o.map) : modeOf(o.mode === 'map' ? 'br' : o.mode); const md = S.md, field = md.id === 'team' || md.id === 'wave' || md.id === 'free' || md.id === 'tut';
   const players = o.players || [{ pid: P.code, nick: P.nick, el: S.pick }], skip = !!o.skip, duel = o.mode === 'duel';
   setSeed(o.seed || +params.get('seed') || (params.has('manual') ? 7 : (Date.now() & 0x7fffffff)));
   clearMatch(); uid = 0; lootId = 0; world.setWeather(params.get('weather') || 'clear', true); if (md.map || (!duel && !field)) spawnLoot();
@@ -136,7 +139,7 @@ function startMatch(o = {}) {
     if (players.length < 2) { const b = newUnit(NAMES[(rng() * NAMES.length) | 0] + ' (bot)', EL[(rng() * 4) | 0], false); b.slot = 1; b.state = 'ground'; units.push(b); }
     Object.assign(DU, { n: 0, wins: units.map(() => 0), phase: '', t: 0 }); setScene('play'); duelRound(1, DU.wins); ev('start', { mode: 'duel' }); return;
   }
-  if (field) return startField();
+  if (md.id === 'tut') return startTut(); if (field) return startField();
   const n = (o.bots ?? md.bots ?? (+params.get('bots') || tune.bots)) - (players.length - 1), names = NAMES.slice();
   for (let i = 0; i < n; i++) {
     const nm = names.splice((rng() * names.length) | 0, 1)[0] || 'Bot ' + i, u = newUnit(nm, EL[i % 4], false); u.remote = S.net && !S.host;
@@ -161,7 +164,7 @@ function fieldSpot(u, near = 0) {
   const a0 = S.mode === 'team' ? (u.team === 1 ? 0 : Math.PI) : 0; for (let k = 0; k < 40; k++) { const a = S.mode === 'team' ? a0 + rr(-0.6, 0.6) : rng() * 6.28, d = S.mode === 'team' ? rr(0.6, 0.85) * Z.r : near + rng() * 9, x = Z.x + Math.cos(a) * d, z = Z.z + Math.sin(a) * d, h = H(x, z); if (h > 0.5 && !solidAt(x, h + 0.6, z)) return [x, z]; } return [Z.x, Z.z]; }
 /** puts a fighter on the field, new or fallen */
 function rise(u, x, z) {
-  const y = floorAt(x, z), back = !u.alive; Object.assign(u, { x, z, ox: x, oz: z, y, oy: y, vx: 0, vy: 0, vz: 0, state: 'ground', alive: true, deadT: 0, armor: 25, energy: 100, burn: 0, poison: 0, wet: 0, slow: 0, heal: 0, avatar: 0, sw: 0, q: [], crouch: false, onGround: true, jumps: 0, landedAt: S.matchT - 8, lastHitBy: null, nt: null, fallTop: y, safe: S.matchT + 2 });
+  const y = floorAt(x, z), back = !u.alive; Object.assign(u, { x, z, ox: x, oz: z, y, oy: y, vx: 0, vy: 0, vz: 0, state: 'ground', alive: true, deadT: 0, armor: 25, energy: 100, burn: 0, poison: 0, wet: 0, slow: 0, heal: 0, avatar: 0, sw: 0, q: [], crouch: false, onGround: true, jumps: 0, landedAt: S.matchT - 8, lastHitBy: null, nt: null, fallTop: y, safe: S.matchT + 2, nok: 0, nokN: 0, lift: 0, liftOf: null });
   u.hp = LV.hp(u); u.face = u.yaw = Math.atan2(Z.x - x, Z.z - z); u.ch.root.rotation.y = u.face; u.ch.mv = null; u.ch.setEl(u.el); u.ai.foe = null; u.ai.tx = Z.x; u.ai.tz = Z.z; if (back) { S.alive++; FX.pillar(x, z, ELCOL[u.el], 12, 1.2, 0.8, y); FX.ring(x, z, 0.5, 4, ELCOL[u.el], 0.6, y + 0.2); }
   if (u.isPlayer) { C.yaw = u.face; C.pitch = -0.08; S.spec = null; S.specT = 0; }
 }
@@ -200,10 +203,48 @@ function waveOut() {
 function giant(m) { m.big = true; const q = m.d, up = (a) => (a ? { ...a, range: a.range * 1.6, dmg: a.dmg * 1.5 } : a); m.d = { ...q, name: 'Ulkan golem', r: q.r * 1.8, tall: q.tall * 1.8, speed: q.speed * 0.95, xp: q.xp * 4, melee: up(q.melee) }; m.name = 'Ulkan golem'; m.b.root.scale.setScalar(1.8); }
 function fieldEnd(w) { if (S.over) return; S.won = w === me.team; S.draw = w === 0; S.place = S.won ? 1 : 2; S.over = true; S.overT = 0; audio.sfx(S.won ? 'win' : 'lose'); if (S.won) FX.pillar(me.x, me.z, 0xffe08a, 40, 3, 2, me.y); }
 const fieldText = () => { if (S.mode === 'free') return S.md.name; const left = Math.max(0, S.md.limit - S.matchT); return S.mode === 'team' ? `KO‘KLAR ${F.sc[0]}  :  ${F.sc[1]} QIZILLAR     ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}` : F.phase === 'rest' ? `${F.n + 1}/${S.md.waves}-to‘lqin ${Math.max(0, Math.ceil(8 - F.t))} soniyadan keyin` : `${F.n}/${S.md.waves}-to‘lqin     ${F.left} ta maxluq qoldi`; };
-// ------------------------------------------------------------------ duel: one against one, first to three rounds ----
-const DU = { n: 0, wins: [], phase: '', t: 0, need: 3 };
+// ------------------------------------------------------------------ the training arena: one lesson after another (tutor.js) ----
+const T = { i: 0, n: 0, t: 0, x: 0, z: 0, wait: 0, foes: [], base: 0, was: null }, inArena = () => S.mode === 'duel' || S.mode === 'tut', lesson = () => LESSONS[T.i];
+const arenaSpot = (min, max) => { for (let k = 0; k < 40; k++) { const a = rng() * 6.28, d = rr(min, max), x = ARENA.x + Math.cos(a) * d, z = ARENA.z + Math.sin(a) * d; if (!solidAt(x, floorAt(x, z) + 0.6, z)) return [x, z]; } return [ARENA.x, ARENA.z]; };
+function startTut() {
+  Object.assign(Z, { x: ARENA.x, z: ARENA.z, sx: ARENA.x, sz: ARENA.z, tx: ARENA.x, tz: ARENA.z, r: 34, sr: 34, tr: 34 }); me.team = 1; me.lvl = 3; me.els = [...EL]; rise(me, ARENA.x, ARENA.z + 19);
+  for (let i = 0; i < 3; i++) { const u = newUnit(['Shogird', 'Mashqchi', 'Raqib'][i], EL[i], false); u.team = 2; u.weak = true; u.alive = false; u.ch.root.visible = false; units.push(u); } T.foes = units.filter((u) => u.weak);
+  S.alive = 1; setScene('play'); T.i = -1; tutNext(); ev('start', { mode: 'tut' });
+}
+function tutNext() {
+  T.i++; const q = lesson(); if (!q) return tutDone(); Object.assign(T, { n: 0, t: 0, wait: 0, was: null }); me.mkills = me.mkills || 0; if (T.i) { audio.play('level', { vol: 0.4 }); FX.ring(me.x, me.z, 0.5, 4, 0xffd24a, 0.6, me.y + 0.2); }
+  if (q.el && me.avatar <= 0) { if (me.el !== q.el) FX.burst(q.el, me.x, me.y + 1, me.z, 60, 6); me.el = q.el; me.sw = 0; me.ch.setEl(q.el); markEl(q.el); } me.abCd = me.supCd = me.swCd = 0; me.tkCd.fill(0); me.energy = 100;
+  if (q.id === 'go') { T.x = ARENA.x; T.z = ARENA.z + 4; } const dummy = !!q.el, d = T.foes[0]; for (const f of T.foes) if (!(dummy && f === d && f.alive && f.ai.dummy)) tutAway(f);
+  if (dummy && !(d.alive && d.ai.dummy)) { tutFoe(d, ARENA.x, ARENA.z - 4); d.ai.dummy = true; }
+  if (q.id === 'loot') { me.hp = 60; me.armor = 0; ['heal', 'armor', 'core'].forEach((k, i) => { const a = i * 2.1 + 0.5; placeLoot(ARENA.x + Math.cos(a) * 9, ARENA.z + Math.sin(a) * 9, k).tut = true; }); }
+  if (q.kinds) q.kinds.forEach((k) => { const [x, z] = arenaSpot(12, 18), m = addMonster(k, x, z); m.hp *= 0.55; m.weak = true; m.foe = me; m.wake = 12; });
+  T.base = me.mkills; if (q.id === 'kill') { T.base = me.kills; me.avFrom = score(me); me.avNeed = me.avFrom + 10; me.avSaid = false; } if (q.id === 'av') T.base = me.kills; tutDraw();
+}
+const tutAway = (f) => { if (f.alive) S.alive--; f.alive = false; f.deadT = 9; f.ai.dummy = false; f.ch.root.visible = false; f.y = f.oy = -50; f.x = f.ox = ARENA.x + 60; };
+function tutFoe(f, x, z) { if (!f.alive) S.alive++; f.alive = true; f.el = f.own = EL[(rng() * 4) | 0]; f.ch.root.visible = true; rise(f, x, z); f.hp = 45; f.armor = 0; f.lvl = 1; f.safe = 0; f.fireCd = 2; f.landedAt = S.matchT - 8.5; f.ai.dummy = false; f.tk = null; FX.ring(x, z, 0.5, 3, ELCOL[f.el], 0.5, f.y + 0.2); }
+/** a lesson is done when its deed is seen, never by waiting */
+function tutTick(dt) {
+  const q = lesson(); if (!q) return; T.t += dt; if (T.wait > 0) { if ((T.wait -= dt) <= 0) tutNext(); return; } const n0 = T.n, w = T.was || { ab: me.abCd, sup: me.supCd, tk: me.tk, el: me.el, vy: me.vy, hits: S.hits || 0, got: 0 };
+  if (!me.alive) { if (me.deadT > 1.5) { const [x, z] = arenaSpot(14, 20); rise(me, x, z); me.lvl = Math.max(3, me.lvl); if (S.over) S.over = false; } return; }
+  if (q.id !== 'kill' && me.avatar <= 0 && q.id !== 'R') { me.avFrom = score(me); me.avNeed = me.avFrom + 10; } const d = T.foes[0]; if (d.ai.dummy) { d.hp = 100; d.burn = 0; d.face = Math.atan2(me.x - d.x, me.z - d.z); if (Math.hypot(d.x - ARENA.x, d.z - ARENA.z) > 14) { d.x = ARENA.x; d.z = ARENA.z - 4; } }
+  const did = me.tk && me.tk !== w.tk ? me.tk.s : -1;
+  if (q.id === 'go') { S.mark = { x: T.x, y: ARENA.h + 0.3, z: T.z, who: 'Shu yerga', till: S.t + 0.5 }; if ((T.beam = (T.beam || 0) - dt) < 0) { T.beam = 0.8; FX.pillar(T.x, T.z, 0xffd24a, 14, 1.1, 0.7, ARENA.h + 0.3); FX.ring(T.x, T.z, 0.4, 2.6, 0xffd24a, 0.8, ARENA.h + 0.5); } if (Math.hypot(me.x - T.x, me.z - T.z) < 2.4) T.n = 1; }
+  else if (q.id === 'jump') { if (me.vy - w.vy > 3) T.n++; } else if (q.id === 'hit' || q.id === 'aim') { const h = (S.hits || 0) - w.hits; if (h > 0 && (q.id === 'hit' || S.ads)) T.n += h; }
+  else if (q.id === 'E') { if (me.abCd > w.ab + 1) T.n = 1; } else if (q.id === 'Q') { if (me.supCd > w.sup + 1) T.n = 1; } else if ('FHN'.includes(q.id)) { if (did === 'FHN'.indexOf(q.id)) T.n = 1; }
+  else if (q.id === 'swap') { if (me.el !== w.el) T.n = 1; } else if (q.id === 'loot') T.n = loot.filter((l) => l.tut && l.taken).length; else if (q.id === 'mon') T.n = me.mkills - T.base;
+  else if (q.id === 'R') { if (me.avatar > 0) T.n = 1; } else if (q.id === 'kill' || q.id === 'av') {
+    T.n = me.kills - T.base; if (q.id === 'av' && me.avatar <= 0) T.n = q.need; const left = (q.need || 1) - T.n; let up = T.foes.filter((f) => f.alive).length; for (const f of T.foes) if (!f.alive && f.deadT > 2 && up < Math.min(left, 3)) { up++; const [x, z] = arenaSpot(10, 21); tutFoe(f, x, z); }
+  }
+  T.was = { ab: me.abCd, sup: me.supCd, tk: me.tk, el: me.el, vy: me.vy, hits: S.hits || 0 }; if (T.n !== n0) tutDraw(); if (T.n >= (q.need || 1)) { T.wait = q.id === 'av' ? 1.5 : 0.9; $('tut').classList.add('ok'); }
+}
+function tutDraw() { const q = lesson(), p = $('tut'), n = q.need || 0; p.classList.remove('ok'); $('tutn').textContent = `${T.i + 1}/${LESSONS.length}`; $('tuth').textContent = q.t; $('tutd').innerHTML = isTouch && q.m ? q.m : q.d; $('tuts').textContent = q.say || ''; $('tutc').textContent = n ? `${Math.min(T.n, n)}/${n}` : ''; $('tutp').style.width = (T.i + (n ? Math.min(1, T.n / n) : 0)) / LESSONS.length * 100 + '%'; }
+function tutDone() { const first = !P.tut; if (first) { P.tut = true; P.xp += 150; save(); } toLobby(); audio.sfx('win'); ui.show('tutdone'); if (first) ui.note('+150 tajriba', [], 5); }
+function tutorial() { if (!ready || S.scene !== 'lobby') return; if (N.party) return ui.note('O‘quv arenasiga yakka kiriladi. Avval guruhdan chiqing', [], 5); net.unqueue(); ui.show(''); begin({ mode: 'tut' }); }
+
+// ------------------------------------------------------------------ duel: one against one, first to forty points; after every point both start again ----
+const DU = { n: 0, wins: [], phase: '', t: 0, need: +params.get('need') || 40 };
 function duelRound(n, wins) {
-  DU.n = n; DU.wins = wins.slice(); DU.phase = 'count'; DU.t = 0; S.freeze = 3.2; S.alive = units.length; S.over = false;
+  DU.n = n; DU.wins = wins.slice(); DU.phase = 'count'; DU.t = 0; S.freeze = n > 1 ? 1 : 3.2; S.alive = units.length; S.over = false;
   projs.forEach((p) => scene.remove(p.mesh)); projs = []; hazards.forEach((h) => scene.remove(h.mesh)); hazards = []; walls.forEach((w) => scene.remove(w.mesh)); walls = []; dyn.length = 0; pillars.forEach((p) => scene.remove(p.mesh)); pillars = []; loot.forEach((l) => scene.remove(l.mesh)); loot = [];
   units.forEach((u, i) => {
     const a = Math.PI * i + (n % 2 ? 0 : Math.PI), x = ARENA.x + Math.cos(a) * 19, z = ARENA.z + Math.sin(a) * 19;
@@ -211,18 +252,18 @@ function duelRound(n, wins) {
     u.fallTop = u.y; u.hp = LV.hp(u); u.face = u.yaw = Math.atan2(ARENA.x - x, ARENA.z - z); u.ch.root.rotation.y = u.face; u.ch.mv = null; u.ai.foe = null; if (u.isPlayer) { C.yaw = u.face; C.pitch = -0.08; }
   });
   Object.assign(Z, { x: ARENA.x, z: ARENA.z, tx: ARENA.x, tz: ARENA.z, r: 34, tr: 5, sr: 34, i: 0, t: 0, state: 'wait' }); placeLoot(ARENA.x, ARENA.z, 'heal');
-  banner(`${n}-RAUND`, duelScore(), 2); markEl(me.el);
+  if (n < 2) banner('1 GA 1', `${DU.need} ochkogacha`, 2); markEl(me.el);
 }
 const duelScore = () => units.map((u, i) => `${u.name} ${DU.wins[i]}`).join('   :   ');
 function duelTick(dt) {
   DU.t += dt;
-  if (DU.phase === 'count') { const was = Math.ceil(S.freeze - 0.2); S.freeze -= dt; const now = Math.ceil(S.freeze - 0.2); if (now !== was && now > 0 && now < 4) { banner(String(now), duelScore(), 1); audio.sfx('ui'); } if (S.freeze <= 0) { S.freeze = 0; DU.phase = 'fight'; DU.t = 0; banner('JANG!', '', 0.9); audio.play('shift', { vol: 0.6 }); } }
+  if (DU.phase === 'count') { const was = Math.ceil(S.freeze - 0.2); S.freeze -= dt; const now = Math.ceil(S.freeze - 0.2); if (DU.n < 2 && now !== was && now > 0 && now < 4) { banner(String(now), duelScore(), 1); audio.sfx('ui'); } if (S.freeze <= 0) { S.freeze = 0; DU.phase = 'fight'; DU.t = 0; banner('JANG!', '', 0.7); audio.play('shift', { vol: 0.6 }); } }
   else if (DU.phase === 'fight') { if (DU.t > 45) { if (Z.state !== 'shrink') { Z.state = 'shrink'; banner('MAYDON TORAYMOQDA', 'O‘rtaga boring', 2); } Z.r = lerp(34, 5, Math.min(1, (DU.t - 45) / 45)); } }
-  else if (DU.phase === 'end' && DU.t > 2.8 && (!S.net || S.host)) { // the host counts the points, so both players see the same score
+  else if (DU.phase === 'end' && DU.t > 1.7 && (!S.net || S.host)) { // the host counts the points, so both players see the same score
     const live = units.findIndex((u) => u.alive), w = DU.wins.slice(); if (live >= 0) w[live]++; const fin = w.some((q) => q >= DU.need); sendG('rn', { n: DU.n + 1, w, f: fin ? 1 : 0 }); duelNext(DU.n + 1, w, fin);
   }
 }
-function duelNext(n, w, fin) { if (!fin) return duelRound(n, w); DU.wins = w; DU.phase = 'over'; const mine = units.indexOf(me); S.won = w[mine] >= DU.need; S.place = S.won ? 1 : 2; S.over = true; S.overT = 1.4; audio.sfx(S.won ? 'win' : 'lose'); }
+function duelNext(n, w, fin) { if (!fin) return duelRound(n, w); DU.wins = w; DU.phase = 'over'; const mine = units.indexOf(me); S.won = w[mine] >= DU.need; S.place = S.won ? 1 : 2; S.over = true; S.overT = S.won ? 0 : 1.4; audio.sfx(S.won ? 'win' : 'lose'); }
 function land(u, quiet) {
   u.state = 'ground'; u.landedAt = S.matchT; u.vx = u.vy = u.vz = 0; u.y = floorAt(u.x, u.z); u.onGround = true; u.fallTop = u.y;
   if (u.comet) { scene.remove(u.comet); u.comet = null; }
@@ -250,36 +291,63 @@ function damageUnit(t, dmg, by, el, head, raw) {
   if (!raw && by && !by.human && !by.isMon && by !== t) dmg *= t.isMon ? 0.8 : tune.botDmg * (S.hard && t.human ? 1.35 : 1);
   if (!raw && by && !by.human && !by.isMon && !t.human && !t.isMon) dmg *= S.mode === 'team' ? 1.6 : Z.r < 150 ? 1 : 0.35; // bots wear each other down slowly, so fifty last a while
   if (by && !raw) dmg *= tune.dmgScale * (by.avatar > 0 ? 1.6 : 1) * (by.isMon ? (t.isPlayer ? 1 : 0.6) : LV.dmg(by)) * (head ? 1.5 : 1);
-  if (t.isPlayer && god()) dmg = 0;
+  if (by && by.weak && t.isPlayer) dmg *= 0.35; if (t.isPlayer && god()) dmg = 0;
   t.hurtT = 0; if (by && by !== t && dmg > 2) { const b = t.isMon ? t.b : t.ch; b.flash = 1; }
   if (t.remote) { if (by && by.isPlayer) hitMark(t, dmg, head, el); if (by) sendG('d', { i: t.id, by: by.id, g: r2(dmg), el, h: head ? 1 : 0 }); return; }
   if (t.sw > 0 && by && by !== t && dmg > 0.5) cancelSwitch(t);
   if (t.isMon) { t.hp -= dmg; if (by && by !== t) { t.foe = by; t.wake = 12; } if (by && by.isPlayer) hitMark(t, dmg, head, el); if (t.hp <= 0) killMon(t, by); return; }
-  let rest = dmg; if (t.armor > 0) { const a = Math.min(t.armor, dmg * 0.65); t.armor -= a; rest -= a; }
+  let rest = t.nok ? dmg * 0.6 : dmg; if (t.armor > 0 && !t.nok) { const a = Math.min(t.armor, dmg * 0.65); t.armor -= a; rest -= a; }
   t.hp -= rest; if (by && by !== t) { t.lastHitBy = by; t.hitEl = el; t.hitHead = !!head; }
   if (by && by !== t && !t.human) t.ai.foe = by;
   if (by && by.isPlayer && by !== t && !raw) hitMark(t, dmg, head, el);
   if (t.isPlayer && dmg > 0) { S.vig = Math.min(1, S.vig + dmg / 40); S.shake = Math.max(S.shake, Math.min(0.5, dmg / 60)); if (by) showDir(by.x, by.z); if (dmg > 4) { audio.play('body', { vol: 0.7 }); audio.play('hurt', { vol: 0.32 }); } }
   if (t.hp <= 0) kill(t, by || t.lastHitBy);
 }
-function hitMark(t, dmg, head, el) { if (dmg >= 1 || S.hitT <= 0) { S.hitT = 0.16; if (dmg >= 1) { snd(head ? 'head' : 'body', t.x, t.z, head ? 0.8 : 0.6); dmgNum(t.x, t.y + (t.isMon ? t.d.tall * 0.8 : 2.1), t.z, Math.round(dmg), head); } } ev('hit', { el, dmg: Math.round(dmg) }); }
-function kill(t, by) { if (!t.alive) return; sendG('k', { i: t.id, by: by && by !== t ? by.id : 0, el: t.hitEl, h: t.hitHead ? 1 : 0 }); fall(t, by); }
+function hitMark(t, dmg, head, el) { S.hits = (S.hits || 0) + 1; if (dmg >= 1 || S.hitT <= 0) { S.hitT = 0.16; if (dmg >= 1) { snd(head ? 'head' : 'body', t.x, t.z, head ? 0.8 : 0.6); dmgNum(t.x, t.y + (t.isMon ? t.d.tall * 0.8 : 2.1), t.z, Math.round(dmg), head); } } ev('hit', { el, dmg: Math.round(dmg) }); }
+// ---- knocked down: with a teammate still standing a fighter does not go out at once, but crawls and can be lifted
+const NOK_T = () => (S.mode === 'team' ? 20 : 40), full = (u) => (u.nok ? 100 : LV.hp(u)), standing = (t) => units.some((q) => q !== t && q.alive && !q.nok && !q.gone && q.team === t.team);
+const canNok = (t) => !!t.team && !t.isMon && !t.nok && !t.gone && !S.over && t.state === 'ground' && !['duel', 'tut', 'free'].includes(S.mode) && standing(t);
+function down(t, by) {
+  if (!t.alive || t.nok) return; Object.assign(t, { nok: 1, nokN: (t.nokN || 0) + 1, nokAt: S.matchT, nokBy: by && by !== t ? by : null, hp: 100, tk: null, sw: 0, q: [], heal: 0, burn: 0, poison: 0, crouch: false, lift: 0, rv: 0, rvT: -9, gliding: false }); if (t.avatar > 0) { t.avatar = 0; t.ch.setEl(t.el); }
+  feed(t.nokBy, t, true); FX.colorBurst(ELCOL[t.el], t.x, t.y + 0.8, t.z, 22, 4, 0.7, 0.3, 4); snd('body', t.x, t.z, 0.9, 0.7); ev('knock', { who: t.name, by: by ? by.name : '' });
+  if (t.isPlayer) { audio.sfx('lose'); S.vig = 1; banner('YIQILDINGIZ', 'Sherigingiz sizni turg‘izishi mumkin. Pana joyga emaklang', 3); } else if (me.team && t.team === me.team) { audio.play('hurt', { vol: 0.6 }); toast(`${t.name} yiqildi! Yoniga borib, F ni bosib turing`, '#ff9a8a'); }
+}
+function liftUp(u) { if (!u.nok) return; Object.assign(u, { nok: 0, rv: 0, hp: 35, safe: S.matchT + 1.5, nokAt: S.matchT }); FX.ring(u.x, u.z, 0.4, 3, 0x7dff9a, 0.7, u.y + 0.2); FX.pillar(u.x, u.z, 0x7dff9a, 6, 0.8, 0.7, u.y); snd('level', u.x, u.z, 0.6); if (u.isPlayer) toast('Oyoqqa turdingiz!', '#7dff9a'); else if (me.team && u.team === me.team) toast(`${u.name} oyoqqa turdi`, '#7dff9a'); ev('lift', { who: u.name }); }
+const nokMate = (u, r) => { let b = null, bd = r; for (const o of units) if (o !== u && o.nok && o.alive && u.team && o.team === u.team) { const d = Math.hypot(o.x - u.x, o.z - u.z); if (d < bd && (r > 5 || Math.abs(o.y - u.y) < 2.5)) { bd = d; b = o; } } return b; };
+/** u kneels by t and lifts them; true while it goes on */
+function lifting(u, t, dt, want) {
+  if (!want || !t || (u.liftOf && u.liftOf !== t)) { if (u.lift > 0) { u.lift = 0; u.crouch = false; } u.liftOf = null; return false; }
+  u.liftOf = t; u.lift = (u.lift || 0) + dt / 4.5; u.crouch = true; u.face = angLerp(u.face, Math.atan2(t.x - u.x, t.z - u.z), 1 - Math.exp(-10 * dt)); t.rv = u.lift; t.rvT = S.matchT; if (fx() < 0.3) glowP.emit(t.x + fr(-0.5, 0.5), t.y + 0.2, t.z + fr(-0.5, 0.5), 0, 1.4, 0, 0x7dff9a, 0.7, 0.16, 0.03, 0, 0);
+  if (t.remote && ((u.liftS = (u.liftS || 0) - dt) < 0 || u.lift >= 1)) { u.liftS = 0.2; sendG('rv', { i: t.id, by: u.id, p: r2(u.lift) }); }
+  if (u.lift >= 1) { u.lift = 0; u.liftOf = null; u.crouch = false; if (!t.remote) { liftUp(t); sendG('up', { i: t.id }); } } return true;
+}
+/** life of the knocked one runs out slowly, faster every time; nobody left standing means the end */
+function nokTick(u, dt) { if (!standing(u)) return kill(u, u.nokBy); if (S.matchT - u.rvT < 0.4) return; u.rv = 0; if (!(u.isPlayer && god())) u.hp -= 100 / NOK_T() * (1 + 0.4 * (u.nokN - 1)) * dt; if (u.hp <= 0) kill(u, u.nokBy); }
+/** a bot leaves what it does for a fallen friend, if nobody stands closer */
+function botHelp(u, dt) {
+  const t = nokMate(u, 34), ai = u.ai; if (!t) { lifting(u, null, dt, false); return false; } const d = Math.hypot(t.x - u.x, t.z - u.z), f = ai.foe;
+  if (f && f.alive && Math.hypot(f.x - u.x, f.z - u.z) < (t.human ? 5 : 8) && !(u.lift > 0.3) || units.some((q) => q !== u && !q.nok && q.alive && q.team === u.team && !q.isPlayer && (q.liftOf === t || Math.hypot(q.x - t.x, q.z - t.z) < d - 0.5))) { lifting(u, null, dt, false); return false; }
+  if (d < 1.7) { ai.stuck = 0; lifting(u, t, dt, true); moveUnit(u, dt, 0, 0, 0, false); return true; } lifting(u, null, dt, false); const wx = (t.x - u.x) / d, wz = (t.z - u.z) / d; u.face = angLerp(u.face, Math.atan2(wx, wz), 1 - Math.exp(-9 * dt)); if (u.onGround && Math.hypot(u.vx, u.vz) < 1 && rng() < 0.04) jump(u); moveUnit(u, dt, wx, wz, tune.run, false); return true;
+}
+function kill(t, by) { if (!t.alive) return; if (canNok(t)) { sendG('nk', { i: t.id, by: by && by !== t ? by.id : 0 }); return down(t, by); } if (t.nok && t.nokBy) by = t.nokBy; sendG('k', { i: t.id, by: by && by !== t ? by.id : 0, el: t.hitEl, h: t.hitHead ? 1 : 0 }); fall(t, by); }
 /** a fighter is out: runs on every computer of the party */
-function fall(t, by) { t.tk = null;
+function fall(t, by) { t.tk = null; t.nok = 0; S.out = t;
   t.alive = false; t.hp = 0; t.deadT = 0; const place = S.alive; S.alive--; const duel = S.mode === 'duel';
   if (by && by !== t) { by.kills++; if (by.isPlayer) { S.kills++; audio.play('level', { vol: 0.2, rate: 1.5 }); } if (!by.isMon && !by.remote && !duel) { steal(by, t.own, t.name); gainXp(by, 40); checkAvatar(by); } }
   feed(by && by !== t ? by : null, t); t.falls = (t.falls || 0) + 1; if (S.mode === 'team' && !t.gone && !S.over && (!S.net || S.host)) { F.sc[t.team === 1 ? 1 : 0]++; sendG('sc', { v: F.sc }); }
   FX.colorBurst(ELCOL[t.el], t.x, t.y + 1, t.z, 40, 7, 1, 0.4, 4); FX.burst(t.el, t.x, t.y + 1, t.z, 30, 6); if (!duel) { const c = placeLoot(t.x + 0.9, t.z + 0.5, 'crate', { el: t.own, who: t.name }); c.id = 'c' + t.id + '_' + t.falls; }
   ev('kill', { who: t.name, by: by ? by.name : 'zona' });
-  if (duel) { if (DU.phase === 'fight') { DU.phase = 'end'; DU.t = 0; const w = units.find((u) => u.alive); banner(w === me ? 'RAUND SIZNIKI!' : w ? 'RAUND RAQIBNIKI' : 'DURANG', '', 2.4); } return; }
+  if (duel) { if (DU.phase === 'fight') { DU.phase = 'end'; DU.t = 0; const w = units.find((u) => u.alive); banner(w === me ? 'OCHKO SIZNIKI!' : w ? 'OCHKO RAQIBNIKI' : 'DURANG', '', 1.5); } return; }
   const mates = me.team ? units.filter((u) => u !== me && u.team === me.team && u.alive) : [];
+  if (S.mode === 'tut') { if (t.isPlayer) toast('Hechqisi yo‘q, yana urinib ko‘ring', '#ffd24a'); return; }
   if (t.isPlayer && still()) { audio.sfx('lose'); S.specT = 2.4; toast(S.mode === 'team' || S.mode === 'free' ? '4 soniyadan keyin qaytasiz' : mates.length ? 'Keyingi to‘lqinda qaytasiz' : 'Yiqildingiz', '#ffd24a'); } else if (t.isPlayer) { audio.sfx('lose'); if (mates.length) { S.specT = 2.4; toast('Do‘stingiz hali tirik! Uni kuzatyapsiz', '#ffd24a'); } }
   if (S.over || S.mode === 'team' || S.mode === 'free') return; if (S.mode === 'wave') { if (!units.some((u) => u.alive)) fieldEnd(2); return; }
   if (!me.alive && !mates.length) { S.place = place; S.over = true; S.overT = 0; }
   else if (!units.some((u) => u.alive && u !== me && !(me.team && u.team === me.team))) { S.place = 1; S.won = true; S.over = true; S.overT = 0; audio.sfx('win'); const v = viewed(); FX.pillar(v.x, v.z, 0xffe08a, 40, 3, 2, v.y); }
 }
 /** whom the camera follows: you, or a living friend after you fall */
-function viewed() { if (me.alive || S.specT > 0) return me; if (!S.spec || !S.spec.alive) S.spec = units.find((u) => u !== me && me.team && u.team === me.team && u.alive) || null; return S.spec || me; }
+const watchable = () => (me.team ? units.filter((u) => u !== me && u.team === me.team && u.alive && !u.gone) : []);
+function viewed() { if (me.alive || S.specT > 0) return me; if (!S.spec || !S.spec.alive) S.spec = watchable().sort((a, b) => (b.human ? 1 : 0) - (a.human ? 1 : 0) || (a.nok || 0) - (b.nok || 0))[0] || null; return S.spec || me; }
 /** a defeated fighter's element: you may carry just one besides your own */
 function steal(u, el, from, force) {
   if (el === u.own || u.els.includes(el) || (u.stolen && !force)) return false;
@@ -425,7 +493,7 @@ function superPower(u, dir) {
 function trick(u, s, yaw) {
   const id = u.el + TKEY[s], d = TRICKS[id];
   if (!u.remote) { if (u.tk || u.tkCd[s] > 0 || u.state !== 'ground' || !u.alive || u.sw > 0 || u.swim || S.freeze > 0) return false; sendG('x', { i: u.id, n: s, f: r2(yaw) }); }
-  u.tkCd[s] = d.cd * LV.cd(u) * (u.avatar > 0 ? 0.5 : 1); u.crouch = false; u.q.length = 0; u.face = yaw; u.tk = { d, el: u.el, t: 0, n: 0, f: yaw, hit: new Set(), up: false, down: false, wait: 0 }; u.ch.cast = 1; u.ch.trick(id); u.ch.tk.hold = d.hit.reduce((a, h) => (h.land ? h.t : a), 0);
+  u.tkCd[s] = d.cd * LV.cd(u) * (u.avatar > 0 ? 0.5 : 1); u.crouch = false; u.q.length = 0; u.face = yaw; u.tk = { d, s, el: u.el, t: 0, n: 0, f: yaw, hit: new Set(), up: false, down: false, wait: 0 }; u.ch.cast = 1; u.ch.trick(id); u.ch.tk.hold = d.hit.reduce((a, h) => (h.land ? h.t : a), 0);
   if (u.avatar > 0) u.avRun = true; snd(u.el, u.x, u.z, 0.5, 1.15); if (u.isPlayer && !(S.tkSeen ||= {})[id]) { S.tkSeen[id] = 1; toast(d.n, hex(ELCOL[u.el])); } ev('trick', { id, who: u.name }); return true;
 }
 /** one moment of a technique: returns the way to go; strikes when the pose strikes */
@@ -564,8 +632,8 @@ function moveUnit(u, dt, wx, wz, speed, holdJump) {
   resolve(u, 0.45, u.y + 0.3);
   if (u.onGround && H(u.x, u.z) - u.y > 0.55 && !pillars.length) { u.x = px; u.z = pz; u.vx *= 0.3; u.vz *= 0.3; }
   else if (!u.onGround && H(u.x, u.z) > u.y + 0.8) { u.x = px; u.z = pz; u.vx = u.vz = 0; }
-  if (S.mode === 'duel') { const dx = u.x - ARENA.x, dz = u.z - ARENA.z, d = Math.hypot(dx, dz), m = ARENA.r - 0.6; if (d > m) { u.x = ARENA.x + dx / d * m; u.z = ARENA.z + dz / d * m; } }
-  const r = Math.hypot(u.x, u.z); if (S.mode !== 'duel' && r > ISL * 1.02) { u.x *= ISL * 1.02 / r; u.z *= ISL * 1.02 / r; }
+  if (inArena()) { const dx = u.x - ARENA.x, dz = u.z - ARENA.z, d = Math.hypot(dx, dz), m = ARENA.r - 0.6; if (d > m) { u.x = ARENA.x + dx / d * m; u.z = ARENA.z + dz / d * m; } }
+  const r = Math.hypot(u.x, u.z); if (!inArena() && r > ISL * 1.02) { u.x *= ISL * 1.02 / r; u.z *= ISL * 1.02 / r; }
   vertical(u, dt, holdJump);
   // footsteps, wading and strokes
   const v = Math.hypot(u.vx, u.vz), near = me && Math.hypot(u.x - me.x, u.z - me.z) < 30;
@@ -576,6 +644,7 @@ function moveUnit(u, dt, wx, wz, speed, holdJump) {
   }
 }
 function tickUnit(u, dt) {
+  if (u.nok) return nokTick(u, dt);
   u.fireCd -= dt; u.abCd -= dt; u.supCd -= dt; u.idle += dt; u.hurtT += dt; u.wet = Math.max(0, u.wet - dt); u.slow = Math.max(0, u.slow - dt); u.swCd = Math.max(0, u.swCd - dt); for (let i = 0; i < 3; i++) u.tkCd[i] = Math.max(0, u.tkCd[i] - dt);
   if (u.lvl >= 2 && u.hurtT > 5) u.hp = Math.min(LV.hp(u), u.hp + 2.5 * dt);
   if (u.poison > 0) { u.poison -= dt; if (fx() < 0.25) glowP.emit(u.x + fr(-0.3, 0.3), u.y + fr(0.5, 1.7), u.z + fr(-0.3, 0.3), 0, 0.8, 0, 0x9fdc40, 0.7, 0.25, 0.05, 0, 0); dot(u, 2.6 * dt, u.poisonBy, 'poison'); u.hurtT = 0; }
@@ -627,13 +696,15 @@ function updatePlayer(dt) {
   const sen = tune.sens * P.set.sens * (S.ads ? 0.6 * P.set.ads : 1); if (P.set.invert) input.dy = -input.dy;
   C.yaw -= input.dx * sen + ((input.held('ArrowRight') ? 1 : 0) - (input.held('ArrowLeft') ? 1 : 0)) * 2.2 * dt;
   C.pitch = clamp(C.pitch - input.dy * sen + ((input.held('ArrowUp') ? 1 : 0) - (input.held('ArrowDown') ? 1 : 0)) * 1.3 * dt, -1.2, 0.9); input.dx = input.dy = 0;
-  if (!u.alive) return;
+  if (!u.alive) { if (S.specT <= 0 && !S.over) { const l = watchable(), i = l.indexOf(viewed()), go = (input.pressed('Mouse0') || input.pressed('KeyD') || input.pressed('ArrowRight') ? 1 : 0) - (input.pressed('Mouse2') || input.pressed('KeyA') || input.pressed('ArrowLeft') ? 1 : 0); if (go && l.length > 1) { S.spec = l[(i + go + l.length) % l.length]; audio.sfx('ui'); } } return; }
+  if (u.nok) { const [mx, mz] = wish(); tickUnit(u, dt); if (!u.alive) return; for (const c of ['Space', 'KeyE', 'KeyQ', 'KeyR', 'KeyF', 'KeyH', 'KeyN', 'KeyC', 'Digit1', 'Digit2', 'Digit3', 'Digit4']) input.hit.delete(c); S.ads = false; u.aimT = 0; const held = S.matchT - u.rvT < 0.4; if (mx || mz) u.face = angLerp(u.face, Math.atan2(mx, mz), 1 - Math.exp(-7 * dt)); if (input.pressed('KeyG')) { mark(u.x, u.y, u.z, P.nick); sendG('pg', { x: r2(u.x), y: r2(u.y), z: r2(u.z) }); } return moveUnit(u, dt, held ? 0 : mx, held ? 0 : mz, 1.5, false); }
   for (let i = 0; i < 4; i++) if (input.pressed('Digit' + (i + 1))) setEl(EL[i]);
   if (input.wheel) { if (u.els.length > 1) setEl(u.els[(u.els.indexOf(u.el) + 1) % u.els.length]); input.wheel = 0; }
   const [wx, wz, fw] = S.freeze > 0 ? [0, 0, 0] : wish();
   if (S.freeze > 0) { for (const c of ['Space', 'KeyE', 'KeyQ', 'KeyR', 'KeyF', 'KeyH', 'KeyN', 'KeyJ', 'Mouse0']) input.hit.delete(c); }
   if (u.state === 'drop') { const dive = input.held('ShiftLeft') || input.held('ShiftRight') || input.held('Space'); dropStep(u, dt, wx, wz, dive); u.face = u.yaw = C.yaw; return; }
   tickUnit(u, dt); if (!u.alive) return;
+  const fallen = u.team && !u.tk && u.sw <= 0 ? nokMate(u, 2.6) : null; S.near = fallen; if (fallen) { input.hit.delete('KeyF'); if (lifting(u, fallen, dt, input.held('KeyF'))) { S.ads = false; u.aimT = 0; return moveUnit(u, dt, 0, 0, 0, false); } } else lifting(u, null, dt, false);
   if (!(P.creator && AD.fly) && (input.pressed('KeyC') || input.pressed('ControlLeft'))) u.crouch = !u.crouch; if (u.swim) u.crouch = false;
   if (input.pressed('Space') && !(P.creator && AD.fly)) { u.crouch = false; jump(u); }
   if (input.pressed('KeyR')) goAvatar(u); if (input.pressed('KeyG')) { const p = aimPoint(); mark(p.x, p.y, p.z, P.nick); sendG('pg', { x: r2(p.x), y: r2(p.y), z: r2(p.z) }); }
@@ -654,11 +725,14 @@ function updatePlayer(dt) {
   if (input.pressed('KeyQ')) superPower(u, aimPoint().sub(muzzle(u, V3())));
   const box = loot.find((l) => !l.taken && l.kind === 'crate' && l.el && l.el !== u.own && !u.els.includes(l.el) && Math.hypot(l.x - u.x, l.z - u.z) < 3); u.nearBox = box || loot.find((l) => l.taken && l.el && l.el !== u.own && !u.els.includes(l.el) && Math.hypot(l.x - u.x, l.z - u.z) < 3); if (u.nearBox && input.pressed('KeyF')) { steal(u, u.nearBox.el, u.nearBox.who, true); u.nearBox.el = null; input.hit.delete('KeyF'); }
   for (let i = 0; i < 3; i++) if (input.pressed('Key' + TKEY[i]) && !trick(u, i, trickYaw(u)) && !u.tk && u.tkCd[i] > 0) toast(`${TRICKS[u.el + TKEY[i]].n}: ${Math.ceil(u.tkCd[i])} soniya`, '#ddd');
+  // while the player shoots at somebody near, a technique comes by itself now and then
+  if (firing && P.set.auto && S.mode !== 'tut' && !u.tk && (S.autoT = (S.autoT ?? 1.5) - dt) < 0) { const o = nearFoe(u, 10.5), l = !o ? [] : o.d < 3.2 ? [0, 2, 1] : o.d < 5.4 ? [2, 1] : [1], s = l.find((i) => u.tkCd[i] <= 0); if (o && s !== undefined && trick(u, s, o.a)) S.autoT = fr(3, 5.5); else S.autoT = 0.3; }
   if (input.pressed('KeyE')) { if (!ability(u, aimPoint()) && u.abCd > 0) toast(`${ABIL[u.el]}: ${Math.ceil(u.abCd)} soniya`, '#ddd'); }
   for (const l of loot) if (!l.taken && (l.x - u.x) ** 2 + (l.z - u.z) ** 2 < 3.2 && Math.abs(l.y - u.y) < 2.5) takeLoot(u, l);
 }
 /** a technique goes where the camera looks, and turns by itself to an enemy who is close to that line */
-function trickYaw(u) { let best = C.yaw, bd = 9; for (const o of targets) { if (o === u || !o.alive || o.state === 'drop' || (u.team && o.team === u.team)) continue; const d = Math.hypot(o.x - u.x, o.z - u.z), a = Math.atan2(o.x - u.x, o.z - u.z); if (d < bd && Math.abs(o.y - u.y) < 3 && Math.abs(angDiff(a, C.yaw)) < 0.6) { bd = d; best = a; } } return best; }
+const trickYaw = (u) => { const o = nearFoe(u, 9); return o ? o.a : C.yaw; };
+function nearFoe(u, bd) { let best = null; for (const o of targets) { if (o === u || !o.alive || o.state === 'drop' || (u.team && o.team === u.team)) continue; const d = Math.hypot(o.x - u.x, o.z - u.z), a = Math.atan2(o.x - u.x, o.z - u.z); if (d < bd && Math.abs(o.y - u.y) < 3 && Math.abs(angDiff(a, C.yaw)) < 0.6) { bd = d; best = { a, d }; } } return best; }
 /** changing element is a short ritual: a hit breaks it, and it can be done again after 30 seconds */
 function setEl(el) {
   const u = me; if (!u || u.el === el || !u.alive || u.sw > 0 || u.tk) return;
@@ -685,7 +759,7 @@ function sees(a, b) {
 function botThink(u) {
   const ai = u.ai, sight = tune.botSight * (S.hard ? 1.25 : 1);
   let best = null, bd = 1e9;
-  for (const o of targets) { if (o === u || !o.alive || o.state === 'drop' || (u.team && o.team === u.team) || (o.isMon && o.foe !== u && Math.hypot(o.x - u.x, o.z - u.z) > 24)) continue; const d = Math.hypot(o.x - u.x, o.z - u.z); const lim = o === ai.foe ? sight * 1.5 : sight * (o.crouch ? 0.6 : 1); if (d < lim && d < bd && sees(u, o)) { best = o; bd = d; } }
+  for (const o of targets) { if (o === u || !o.alive || o.state === 'drop' || (u.team && o.team === u.team) || (o.nok && Math.hypot(o.x - u.x, o.z - u.z) > 5) || (o.isMon && o.foe !== u && Math.hypot(o.x - u.x, o.z - u.z) > 24)) continue; const d = Math.hypot(o.x - u.x, o.z - u.z); const lim = o === ai.foe ? sight * 1.5 : sight * (o.crouch ? 0.6 : 1); if (d < lim && d < bd && sees(u, o)) { best = o; bd = d; } }
   if (best !== ai.foe) ai.seeT = 0; ai.foe = best;
   if (S.mode === 'duel') { ai.goZone = Z.state === 'shrink' && Math.hypot(u.x - Z.x, u.z - Z.z) > Z.r - 4; ai.tx = ARENA.x + rr(-5, 5); ai.tz = ARENA.z + rr(-5, 5); return; }
   const out = Math.hypot(u.x - Z.tx, u.z - Z.tz) > Z.tr * 0.85 && (Z.state === 'shrink' || Z.t > 12) || Math.hypot(u.x - Z.x, u.z - Z.z) > Z.r - 6;
@@ -699,10 +773,12 @@ function botThink(u) {
   }
 }
 function updateBot(u, dt) {
-  const ai = u.ai; if (S.freeze > 0) return;
+  const ai = u.ai; if (S.freeze > 0) return; if (ai.dummy) { tickUnit(u, dt); return moveUnit(u, dt, 0, 0, 0, false); }
+  if (u.nok) { tickUnit(u, dt); if (!u.alive) return; const q = units.find((o) => o !== u && o.alive && !o.nok && o.team === u.team), d = q ? Math.hypot(q.x - u.x, q.z - u.z) : 0, go = d > 3 && S.matchT - u.rvT > 0.4; if (go) u.face = angLerp(u.face, Math.atan2(q.x - u.x, q.z - u.z), 1 - Math.exp(-5 * dt)); return moveUnit(u, dt, go ? (q.x - u.x) / d : 0, go ? (q.z - u.z) / d : 0, 1.1, false); }
   if (u.state === 'drop') { const dx = ai.tx - u.x, dz = ai.tz - u.z, d = Math.hypot(dx, dz) || 1; dropStep(u, dt, d > 3 ? dx / d : 0, d > 3 ? dz / d : 0, false); u.face = Math.atan2(dx, dz); return; }
   tickUnit(u, dt); if (!u.alive) return;
   ai.think -= dt; if (ai.think <= 0) { ai.think = 0.35 + rng() * 0.25; botThink(u); if (Math.hypot(u.x - ai.px, u.z - ai.pz) < 0.6) ai.stuck++; else ai.stuck = 0; ai.px = u.x; ai.pz = u.z; if (rng() < 0.15) ai.strafe = -ai.strafe; if (ai.stuck > 1 && u.onGround) jump(u); }
+  if (u.team && !u.tk && u.onGround && !ai.goZone && botHelp(u, dt)) return;
   const f = ai.foe && ai.foe.alive ? ai.foe : null; let wx = 0, wz = 0, speed = tune.run * 0.85;
   if (f) {
     const dx = f.x - u.x, dz = f.z - u.z, d = Math.hypot(dx, dz) || 1, nx = dx / d, nz = dz / d; ai.seeT += dt; u.face = angLerp(u.face, Math.atan2(dx, dz), 1 - Math.exp(-9 * dt));
@@ -809,11 +885,12 @@ function zoneHurt(dt, dmg) {
 // ------------------------------------------------------------------ HUD ----------------------------------
 function banner(h, p, secs) { $('bh').textContent = h; $('bp').textContent = p || ''; $('banner').classList.add('show'); S.bannerT = secs; }
 function toast(t, col) { const e = $('toast'); e.textContent = t; e.style.color = col || '#fff'; e.classList.add('show'); S.toastT = 1.8; }
-function feed(by, t) {
+function feed(by, t, nk) {
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }, side = (u) => (u.isPlayer ? 'you' : u.isMon ? 'mon' : me && me.team && u.team === me.team ? 'pal' : u.human ? 'foe' : ''), el = (t.hitEl in ICON && t.hitEl) || (by && by.el in ICON && by.el) || null;
-  const mineKill = by && by.isPlayer, d = mk('div', 'kf' + (mineKill ? ' me' : t.isPlayer ? ' lost' : '')); d.style.setProperty('--k', el && by ? hex(ELCOL[el]) : '#9fb0c8');
-  if (by) { const n = mk('b', side(by), by.name), w = mk('span', 'kw'); if (el) w.innerHTML = icon(el, 18); if (t.hitHead) w.append(mk('em', '', 'BOSHGA')); d.append(n); if (!by.isMon && by.kills > 1) d.append(mk('u', '', String(by.kills))); d.append(w, mk('b', side(t) + ' out', t.name)); } else d.append(mk('b', side(t), t.name), mk('i', '', t.gone ? 'chiqib ketdi' : still() ? 'yiqildi' : 'zonada qoldi'));
+  const mineKill = by && by.isPlayer, d = mk('div', (nk ? 'nk ' : '') + 'kf' + (mineKill ? ' me' : t.isPlayer ? ' lost' : '')); d.style.setProperty('--k', el && by ? hex(ELCOL[el]) : '#9fb0c8');
+  if (by) { const n = mk('b', side(by), by.name), w = mk('span', 'kw'); if (el) w.innerHTML = icon(el, 18); if (t.hitHead) w.append(mk('em', '', 'BOSHGA')); d.append(n); if (nk) w.append(mk('em', '', 'YIQITDI')); if (!nk && !by.isMon && by.kills > 1) d.append(mk('u', '', String(by.kills))); d.append(w, mk('b', side(t) + ' out', t.name)); } else d.append(mk('b', side(t), t.name), mk('i', '', t.gone ? 'chiqib ketdi' : nk || still() ? 'yiqildi' : 'zonada qoldi'));
   $('feed').prepend(d); while ($('feed').children.length > 5) $('feed').lastChild.remove(); d.dataset.die = S.t + 6; t.hitEl = null; t.hitHead = false;
+  if (mineKill && nk) { const c = $('kcard'), r = mk('span', 'kc'); c.style.setProperty('--k', d.style.getPropertyValue('--k')); c.textContent = ''; if (el) r.innerHTML = icon(el, 34); c.append(r, mk('b', '', 'YIQITILDI'), mk('small', '', t.name)); c.classList.remove('show'); void c.offsetWidth; c.classList.add('show'); return; }
   if (mineKill) { const c = $('kcard'); S.row = S.t - (S.rowT ?? -99) < 12 ? (S.row || 0) + 1 : 1; S.rowT = S.t; c.style.setProperty('--k', d.style.getPropertyValue('--k')); c.textContent = ''; const r = mk('span', 'kc'); if (el) r.innerHTML = icon(el, 34); c.append(r, mk('b', '', S.row > 1 ? `${S.row} TA KETMA-KET` : 'YO‘Q QILINDI'), mk('small', '', t.name)); c.classList.remove('show'); void c.offsetWidth; c.classList.add('show'); }
 }
 const v3 = new G.Vector3();
@@ -832,7 +909,7 @@ function mapDraw(cv, big) {
   g.lineWidth = 2; g.strokeStyle = '#3f8cff'; g.beginPath(); g.arc(X(Z.x), Y(Z.z), Z.r * k, 0, 6.29); g.stroke(); g.strokeStyle = '#fff'; g.beginPath(); g.arc(X(Z.tx), Y(Z.tz), Z.tr * k, 0, 6.29); g.stroke();
   if (Math.hypot(me.x - Z.tx, me.z - Z.tz) > Z.tr) { g.setLineDash([5, 5]); g.beginPath(); g.moveTo(X(me.x), Y(me.z)); g.lineTo(X(Z.tx), Y(Z.tz)); g.stroke(); g.setLineDash([]); }
   g.fillStyle = '#ff5a3a'; for (const m of mons) if (m.alive && (Math.hypot(m.x - me.x, m.z - me.z) < 75)) { g.beginPath(); g.arc(X(m.x), Y(m.z), big ? 4 : 3.5, 0, 6.29); g.fill(); }
-  for (const u of units) if (me.team && u !== me && u.team === me.team && u.alive) { g.fillStyle = '#5df08a'; g.strokeStyle = '#000'; g.beginPath(); g.arc(X(clamp(u.x, cx - view / 2, cx + view / 2)), Y(clamp(u.z, cz - view / 2, cz + view / 2)), big ? 6 : 5, 0, 6.29); g.fill(); g.stroke(); }
+  for (const u of units) if (me.team && u !== me && u.team === me.team && u.alive) { g.fillStyle = mateCol(u); g.strokeStyle = '#000'; g.beginPath(); g.arc(X(clamp(u.x, cx - view / 2, cx + view / 2)), Y(clamp(u.z, cz - view / 2, cz + view / 2)), big ? 6 : 5, 0, 6.29); g.fill(); g.stroke(); }
   if (S.mode === 'team') { g.fillStyle = '#ff5a4a'; for (const u of units) if (u.alive && u.team !== me.team && Math.hypot(u.x - me.x, u.z - me.z) < 60) { g.beginPath(); g.arc(X(u.x), Y(u.z), 4.5, 0, 6.29); g.fill(); } }
   if (S.mark && S.t < S.mark.till) { g.fillStyle = '#ffd24a'; g.beginPath(); g.arc(X(clamp(S.mark.x, cx - view / 2, cx + view / 2)), Y(clamp(S.mark.z, cz - view / 2, cz + view / 2)), big ? 6 : 4, 0, 6.29); g.fill(); }
   g.save(); g.translate(X(me.x), Y(me.z)); g.rotate(Math.PI - C.yaw); g.fillStyle = '#ffd24a'; g.strokeStyle = '#000'; g.beginPath(); g.moveTo(0, -9); g.lineTo(6, 7); g.lineTo(0, 3); g.lineTo(-6, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
@@ -845,6 +922,12 @@ function compass() {
 }
 const zNow2 = () => (still() ? { wait: 0, shrink: 0 } : zNow());
 let hudSlow = 0;
+/** the ring of lifting, and the line that says whom you watch */
+function nokHud() {
+  const t = me.alive && !me.nok ? S.near : null, up = me.nok && S.matchT - me.rvT < 0.4 ? me.rv : me.lift > 0 ? me.lift : 0, b = $('liftbox'), on = me.alive && !S.over && (t || me.nok); b.style.display = on ? 'block' : 'none';
+  if (on) { b.firstChild.innerHTML = me.nok ? (up ? 'Sherigingiz sizni turg‘izyapti' : 'Yiqildingiz. Yordam kuting') : up ? `${t.name} turg‘izilyapti` : `<b>${isTouch ? 'ZARBA' : 'F'}</b> ${t.name}ni turg‘izish (bosib turing)`; b.lastChild.firstChild.style.width = up * 100 + '%'; b.classList.toggle('bad', !!me.nok && !up); }
+  const w = !me.alive && S.specT <= 0 && !S.over ? viewed() : me, sp = $('spec'); sp.style.display = w !== me ? 'flex' : 'none'; $('hud').classList.toggle('watch', !me.alive); if (w !== me) { $('specn').textContent = w.name; $('speci').textContent = `${w.kills} urdi · ${w.nok ? 'yiqilgan' : Math.ceil(w.hp) + ' jon'}`; const n = watchable().length; $('spech').textContent = n > 1 ? (isTouch ? 'Almashtirish uchun yozuvni bosing' : 'Sichqoncha tugmasi: boshqa sherik') : 'Jamoadoshingiz o‘ynayapti'; }
+}
 function updateHud(dt) {
   S.bannerT -= dt; if (S.bannerT <= 0) $('banner').classList.remove('show');
   S.toastT -= dt; if (S.toastT <= 0) $('toast').classList.remove('show');
@@ -854,7 +937,7 @@ function updateHud(dt) {
   const d = me.state === 'drop';
   $('dropinfo').style.display = d ? 'block' : 'none'; $('bottom').style.display = d ? 'none' : 'flex'; $('cross').style.display = d || !me.alive ? 'none' : 'block';
   if (d) $('alt').textContent = Math.max(0, Math.round(me.y - H(me.x, me.z))) + ' m';
-  $('hpfill').style.width = clamp(me.hp / LV.hp(me) * 100, 0, 100) + '%'; $('arfill').style.width = me.armor + '%'; $('hpnum').textContent = Math.max(0, Math.ceil(me.hp)); $('hpfill').classList.toggle('low', me.hp < LV.hp(me) * 0.3);
+  $('hpfill').style.width = clamp(me.hp / full(me) * 100, 0, 100) + '%'; $('arfill').style.width = me.armor + '%'; $('hpnum').textContent = Math.max(0, Math.ceil(me.hp)); $('hpfill').classList.toggle('low', !!me.nok || me.hp < LV.hp(me) * 0.3); nokHud();
   document.querySelectorAll('#elbar .elbtn').forEach((b) => { const e = b.dataset.el, on = me.avatar > 0 || me.els.includes(e), act = e === me.el || me.avatar > 0; b.classList.toggle('lock', !on); b.classList.toggle('on', act); b.style.setProperty('--e', act ? me.energy + '%' : '0%'); b.style.setProperty('--ec', hex(ELCOL[e])); b.querySelector('i').textContent = on && !act && me.swCd > 0 ? Math.ceil(me.swCd) : ''; });
   $('lvl').textContent = P.creator ? 99 : me.lvl; $('xpfill').style.width = (me.lvl >= LV.max ? 100 : me.xp / LV.need(me.lvl) * 100) + '%';
   $('supcd').textContent = me.lvl < 3 ? '3-dar.' : me.supCd > 0 ? Math.ceil(me.supCd) : 'Q'; $('sup').classList.toggle('rdy', me.lvl >= 3 && me.supCd <= 0); $('sup').classList.toggle('lock', me.lvl < 3);
@@ -862,13 +945,13 @@ function updateHud(dt) {
   const ab = $('abcd'); ab.textContent = me.abCd > 0 ? Math.ceil(me.abCd) : 'E'; $('abil').classList.toggle('rdy', me.abCd <= 0);
   document.querySelectorAll('.tkb').forEach((b, i) => { const c = me.tkCd[i]; b.firstChild.textContent = c > 0 ? Math.ceil(c) : TKEY[i]; b.classList.toggle('rdy', c <= 0); b.style.setProperty('--p', c > 0 ? (1 - c / TRICKS[me.el + TKEY[i]].cd) * 100 + '%' : '100%'); });
   const av = $('avbtn'); av.style.setProperty('--p', (me.avatar > 0 ? me.avatar / tune.avatarTime : avPct(me) / 100) * 100 + '%'); av.classList.toggle('rdy', me.avatar <= 0 && avPct(me) >= 100); av.classList.toggle('on', me.avatar > 0); $('avtxt').textContent = me.avatar > 0 ? Math.ceil(me.avatar) + 's' : avPct(me) >= 100 ? 'R' : `${score(me) - me.avFrom}/${me.avNeed - me.avFrom}`;
-  $('duelbar').style.display = still() ? 'block' : 'none'; if (still()) $('duelbar').textContent = S.mode === 'duel' ? duelScore() : fieldText(); $('alive').textContent = S.alive; $('kills').textContent = S.kills;
+  $('hud').classList.toggle('lesson', S.mode === 'tut'); $('duelbar').style.display = still() && S.mode !== 'tut' ? 'block' : 'none'; if (still()) $('duelbar').textContent = S.mode === 'duel' ? duelScore() : fieldText(); $('alive').textContent = S.alive; $('kills').textContent = S.kills;
   const spread = (S.ads ? 4 : 10) + Math.hypot(me.vx, me.vz) * 0.9 + (me.onGround ? 0 : 8) + (S.kick || 0) * 300; $('cross').style.setProperty('--g', spread.toFixed(1) + 'px'); $('cross').style.setProperty('--c', hex(ELCOL[me.el]));
   for (const c of [...$('feed').children]) if (S.t > +c.dataset.die) c.remove(); else if (S.t > c.dataset.die - 0.35) c.classList.add('bye');
   hudSlow -= dt; if (hudSlow <= 0) {
     hudSlow = 0.08; mapDraw($('minimap'), false); compass(); if (S.bigMap) mapDraw($('bigcv'), true);
     const s = zNow2(), left = Math.max(0, ((Z.state === 'wait' ? s.wait : s.shrink) - Z.t) / tune.zonePace), out = Math.hypot(me.x - Z.x, me.z - Z.z) > Z.r;
-    if (S.mode === 'duel') { $('zonetxt').textContent = DU.phase === 'fight' ? (DU.t < 45 ? `Maydon torayishiga ${Math.ceil(45 - DU.t)} soniya` : 'Maydon toraymoqda!') : `${DU.n}-raund`; $('zonetxt').classList.toggle('out', out); return; } if (still()) { $('zonetxt').textContent = out ? 'Maydonga qayting!' : S.mode === 'free' ? 'Erkin sayr' : S.mode === 'team' ? (me.team === 2 ? 'Qizillar jamoasi' : 'Ko‘klar jamoasi') : 'Maydonni himoya qiling'; $('zonetxt').classList.toggle('out', out); return; }
+    if (S.mode === 'duel') { $('zonetxt').textContent = DU.phase === 'fight' ? (DU.t < 45 ? `Maydon torayishiga ${Math.ceil(45 - DU.t)} soniya` : 'Maydon toraymoqda!') : `${DU.need} ochkogacha`; $('zonetxt').classList.toggle('out', out); return; } if (still()) { $('zonetxt').textContent = out ? 'Maydonga qayting!' : S.mode === 'tut' ? 'O‘quv arenasi' : S.mode === 'free' ? 'Erkin sayr' : S.mode === 'team' ? (me.team === 2 ? 'Qizillar jamoasi' : 'Ko‘klar jamoasi') : 'Maydonni himoya qiling'; $('zonetxt').classList.toggle('out', out); return; }
     $('zonetxt').textContent = d ? 'Tushish' : out ? `ZONADAN TASHQARIDASIZ (${Math.ceil(Math.hypot(me.x - Z.x, me.z - Z.z) - Z.r)} m)` : `Zona ${Z.i + 1} · ${Z.state === 'wait' ? 'torayishga' : 'torayyapti'} ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
     $('zonetxt').classList.toggle('out', out && !d);
   }
@@ -886,7 +969,7 @@ function setScene(n) {
   S.scene = n; $('edit').classList.toggle('show', n === 'edit'); if (n !== 'play') admOpen(false); $('mute').style.display = n === 'edit' ? 'none' : '';
   for (const id of ['loading', 'lobby', 'pause', 'over']) $(id).classList.toggle('show', id === n);
   $('hud').classList.toggle('show', n === 'play' || n === 'pause' || n === 'over'); $('touch').classList.toggle('show', n === 'play' && isTouch);
-  N.where = n === 'lobby' ? 'lobby' : 'match'; if (n === 'lobby' || n === 'play') net.refresh(); for (const id of ['chatbar', 'chat', 'chatfly']) $(id).classList.toggle('play', n !== 'lobby'); $('mute').classList.toggle('lob', n === 'lobby'); if (n === 'play') $('chat').classList.remove('open'); $('chatbar').classList.toggle('show', n === 'lobby' || (S.net && n !== 'loading')); if (n !== 'lobby') ui.show(''); $('tags').textContent = ''; tags.clear();
+  N.where = n === 'lobby' ? 'lobby' : 'match'; if (n === 'lobby' || n === 'play') net.refresh(); for (const id of ['chatbar', 'chat', 'chatfly']) $(id).classList.toggle('play', n !== 'lobby'); $('mute').classList.toggle('lob', n === 'lobby'); if (n === 'play') $('chat').classList.remove('open'); if (n !== 'lobby') $('modewin').classList.remove('show'); $('chatbar').classList.toggle('show', n === 'lobby' || (S.net && n !== 'loading')); if (n !== 'lobby') ui.show(''); $('tags').textContent = ''; tags.clear();
   if (n !== 'play') { S.bigMap = false; $('bigmap').classList.remove('show'); if (document.pointerLockElement) document.exitPointerLock(); input.hadLock = false; input.down.clear(); }
 }
 let lobbyChar = null, lobbyAt = null;
@@ -919,25 +1002,51 @@ function admDraw() {
   if (boss) { if (S.mode !== 'duel') for (const [k, n] of [['wolf', 'Bo‘ri chaqirish'], ['spider', 'O‘rgimchak chaqirish'], ['golem', 'Golem chaqirish'], ['wyvern', 'Ajdar chaqirish']]) go(n, () => { if (mons.length < 60) addMonster(k, me.x + Math.sin(C.yaw) * 14, me.z + Math.cos(C.yaw) * 14); }); go('Botlarni yengish', () => { for (const u of units.slice()) if (!u.human && u.alive && !u.remote && !(u.team && u.team === me.team)) kill(u, me); }); for (const [k, n] of [['clear', 'Ochiq havo'], ['cloudy', 'Bulutli'], ['rain', 'Yomg‘ir']]) go(n, () => world.setWeather(k)); }
   p.append(ui.el('p', '', AD.fly ? 'Uchish: Space tepaga, C pastga. Yopish: B' : 'Yopish: B. Keyin ekranni bosing.'));
 }
+/** how fast time runs: the last blow of a won match is seen slowly */
+const slowmo = () => (S.scene === 'play' && S.over && S.won ? (S.overT < 0.45 ? 0.2 : S.overT < 0.8 ? lerp(0.2, 1, (S.overT - 0.45) / 0.35) : 1) : 1);
+/** the winning moment: black bars, the title, gold rain around the winner */
+function victory(dt) {
+  const v = viewed(); if (!S.vic1) { S.vic1 = true; S.out0 = S.out && S.out !== me && Math.hypot(S.out.x - v.x, S.out.z - v.z) < 60 ? S.out : null; $('hud').classList.add('fin'); $('touch').classList.remove('show'); audio.play('roar', { vol: 0.35, rate: 0.55 }); S.shake = Math.max(S.shake, 0.5); }
+  if (S.overT > 0.75 && !S.vic2) { S.vic2 = true; $('vict').classList.add('show'); $('victs').textContent = S.mode === 'team' ? 'Jamoangiz yutdi' : S.mode === 'duel' ? duelScore() : S.mode === 'wave' ? 'Hamma to‘lqin yengildi' : `#1  ·  ${S.kills} raqib`; audio.play('level', { vol: 0.6, rate: 0.8 }); FX.pillar(v.x, v.z, 0xffd24a, 30, 1.6, 1.4, v.y); FX.ring(v.x, v.z, 0.6, 9, 0xffd24a, 1, v.y + 0.2); EL.forEach((e, k) => FX.burst(e, v.x + Math.cos(k * 1.57) * 2.4, v.y + 0.6, v.z + Math.sin(k * 1.57) * 2.4, 26, 6)); }
+  if (S.overT > 0.75 && fx() < 0.75) { const a = fx() * 6.28, d = Math.sqrt(fx()) * 7; glowP.emit(v.x + Math.cos(a) * d, v.y + 6.5, v.z + Math.sin(a) * d, fr(-0.6, 0.6), -1.2, fr(-0.6, 0.6), [0xffd24a, 0xfff1b8, ELCOL[me.el]][fx() * 3 | 0], 3.4, 0.13, 0.05, 0.6, 0.5); }
+  if (S.scene === 'over' && v.alive && v.onGround && !v.ch.em && (S.cheer = (S.cheer || 0) - dt) < 0) { S.cheer = 1.6; v.ch.emote(['cheer', 'flex', 'lazgi'][fx() * 3 | 0]); }
+}
+/** a number that runs up to its value */
+function runUp(e, to, ms, make = (v) => String(v)) { const t0 = performance.now(), f = () => { const q = Math.min(1, (performance.now() - t0) / ms); e.textContent = make(Math.round(to * (1 - (1 - q) ** 3))); if (q < 1 && S.scene === 'over') requestAnimationFrame(f); else e.textContent = make(to); }; if (manual) e.textContent = make(to); else f(); }
 function showOver() {
-  setScene('over'); const won = S.won, m = Math.floor(S.matchT / 60), s = String(Math.floor(S.matchT % 60)).padStart(2, '0');
-  $('ovh').textContent = won ? "G'ALABA!" : 'O\'YIN TUGADI'; $('ovh').className = won ? 'win' : '';
-  $('ovmode').textContent = S.md.name;
-  $('ovp').textContent = S.mode === 'team' ? `${S.draw ? 'Durang' : (won ? me.team : 3 - me.team) === 1 ? 'Ko‘klar yutdi' : 'Qizillar yutdi'}   ${F.sc[0]} : ${F.sc[1]}` : S.mode === 'wave' ? (won ? 'Hamma to‘lqinga bardosh berdingiz' : `${F.n}-to‘lqingacha yetdingiz`) : won ? 'Orolda oxirgi tirik jangchi siz' : `Siz #${S.place} o'rinni oldingiz`;
-  if (!S.saved) { S.saved = true; const r = addMatch({ mode: S.mode, wave: F.n, total: units.length, won, kills: S.kills, mons: me ? me.mkills : 0, place: S.place, time: S.matchT, avatars: S.avatars || 0 }); S.avatars = 0; ui.note(`+${r.xp} tajriba${r.up ? ` · yangi daraja: ${r.up}!` : ''}`, [], 5); r.got.forEach((g) => ui.note('Yutuq: ' + g[1], [], 7)); net.refresh(); }
+  setScene('over'); $('hud').classList.add('fin'); $('vict').classList.remove('show'); const won = S.won, m = Math.floor(S.matchT / 60), s = String(Math.floor(S.matchT % 60)).padStart(2, '0'), solo = !['duel', 'team', 'wave'].includes(S.mode), o = $('over'); o.classList.toggle('won', !!won);
+  $('ovmode').textContent = S.md.name; $('ovh').textContent = won ? 'G‘ALABA!' : S.draw ? 'DURANG' : solo ? `#${S.place} O‘RIN` : 'YUTQAZDINGIZ';
+  $('ovp').textContent = S.mode === 'duel' ? duelScore() : S.mode === 'team' ? `Ko‘klar ${F.sc[0]} : ${F.sc[1]} Qizillar` : S.mode === 'wave' ? (won ? 'Hamma to‘lqinga bardosh berdingiz' : `${F.n}-to‘lqingacha yetdingiz`) : won ? (me.team && !me.alive ? 'Jamoangiz oxirigacha tirik qoldi' : 'Oxirgi tirik jangchi siz') : `${units.length} jangchi ichida`;
+  if (!S.saved) {
+    S.saved = true; const r = addMatch({ mode: S.mode, name: WORLD === 'work' ? S.md.name : '', wave: F.n, total: units.length, won, kills: S.kills, mons: me ? me.mkills : 0, place: S.place, time: S.matchT, avatars: S.avatars || 0 }); S.avatars = 0; net.refresh();
+    $('ovxp').textContent = `+${r.xp} tajriba${r.up ? `   Yangi daraja: ${r.up}!` : ''}`; const g = $('ovgot'); g.textContent = ''; r.got.forEach((q, k) => { const d = ui.el('div', '', 'Yutuq: ' + q[1]); d.style.animationDelay = 1.3 + k * 0.18 + 's'; g.append(d); }); rankShow(r.rank);
+  }
   const best = units.slice().sort((a, b) => b.kills - a.kills).slice(0, 5); $('ovtop').innerHTML = S.mode === 'duel' || S.mode === 'wave' ? '' : 'Eng kuchlilar: ' + best.map((u) => `<b>${u.name}</b> ${u.kills}`).join(' · ');
-  if (S.mode === 'duel') $('ovp').textContent = duelScore();
-  $('ovstats').innerHTML = `${S.mode === 'wave' ? `<div><span>To‘lqin</span><b>${F.n}/${S.md.waves}</b></div>` : S.mode === 'team' ? `<div><span>Yiqildingiz</span><b>${me.falls || 0}</b></div>` : `<div><span>O'rin</span><b>#${S.place}</b></div>`}<div><span>Urib tushirilgan</span><b>${S.kills}</b></div><div><span>Maxluqlar</span><b>${me ? me.mkills : 0}</b></div><div><span>Daraja</span><b>${me ? me.lvl : 1}</b></div><div><span>Omon qolish</span><b>${m}:${s}</b></div>`;
+  const box = $('ovstats'), cards = [S.mode === 'wave' ? ['To‘lqin', F.n, (v) => `${v}/${S.md.waves}`] : S.mode === 'team' ? ['Yiqildingiz', me.falls || 0] : ['O‘rin', S.place, (v) => '#' + v], ['Raqiblar', S.kills], ['Maxluqlar', me ? me.mkills : 0], ['Daraja', me ? me.lvl : 1], ['Vaqt', 0, () => `${m}:${s}`]]; box.textContent = '';
+  cards.forEach(([n, v, f], k) => { const d = ui.el('div'), b = ui.el('b'); d.style.animationDelay = 0.35 + k * 0.1 + 's'; d.append(ui.el('span', '', n), b); box.append(d); runUp(b, v, 700 + k * 130, f); }); $('replayBtn').style.display = N.party || S.ffa || S.md.map ? 'none' : '';
+}
+/** the rank line: the old points run to the new ones; a new step gets its own flash */
+function rankShow(r) {
+  const b = $('ovrank'); b.style.display = r ? 'grid' : 'none'; if (!r) return; const to = r.was + r.d, up = rankInfo(to).step > rankInfo(r.was).step, put = (v) => { const q = rankInfo(v); if ($('ovbadge').dataset.s !== q.name) { $('ovbadge').dataset.s = q.name; $('ovbadge').innerHTML = badge(v, 74); } $('ovrn').textContent = q.name; $('ovrn').style.color = q.col; $('ovrx').textContent = q.need ? `${q.x}/100` : `${q.x} ochko`; const f = $('ovrf'); f.style.width = (q.need ? q.x : 100) + '%'; f.style.background = q.col; };
+  $('ovrd').textContent = (r.d >= 0 ? '+' : '') + r.d; $('ovrd').className = r.d >= 0 ? 'plus' : 'minus'; b.classList.remove('up'); const end = () => { put(to); if (up) { b.classList.add('up'); $('ovrn').textContent = `${rankInfo(to).name}: yangi pog‘ona!`; audio.sfx('win'); } }; put(r.was); if (manual) return end();
+  const t0 = performance.now() + 900, f = () => { if (S.scene !== 'over') return; const q = clamp((performance.now() - t0) / 1300, 0, 1); put(r.was + r.d * (1 - (1 - q) ** 2)); if (q < 1) requestAnimationFrame(f); else end(); }; f();
 }
 
 // ------------------------------------------------------------------ camera + render ----------------------
+/** after a win: first toward the last blow, then slowly around the winner; on the results the winner stands at the right side */
+function winCamera(alpha, dt) {
+  const u = viewed(), x = lerp(u.ox, u.x, alpha), y = lerp(u.oy, u.y, alpha), z = lerp(u.oz, u.z, alpha); if (S.overT < 0.75 || u.nok || !u.alive) { if (S.out0) C.yaw = angLerp(C.yaw, Math.atan2(S.out0.x - x, S.out0.z - z), 1 - Math.exp(-14 * dt)); return false; }
+  if (S.va === undefined) S.va = u.face - 0.55; S.va += dt * (S.scene === 'over' ? 0.1 : 0.42); const over = S.scene === 'over', r = over ? 3.7 : 4.3, dx = Math.sin(S.va), dz = Math.cos(S.va), side = over && innerWidth > 900 ? 1.15 : 0; let q = r; for (let t = 1; t <= r; t += 0.3) if (solidAt(x + dx * t, y + 1.4, z + dz * t)) { q = Math.max(1.6, t - 0.4); break; }
+  camera.position.set(x + dx * q, Math.max(y + 1.15, H(x + dx * q, z + dz * q) + 0.45), z + dz * q); camera.lookAt(x - dz * side, y + (over ? 1.05 : 1.62), z + dx * side); camera.fov += (46 - camera.fov) * (1 - Math.exp(-6 * dt)); camera.updateProjectionMatrix(); return true;
+}
 function placeCamera(alpha, dt) {
+  if (S.over && S.won && winCamera(alpha, dt)) return;
   const u = viewed(), x = lerp(u.ox, u.x, alpha), y = lerp(u.oy, u.y, alpha), z = lerp(u.oz, u.z, alpha);
   const kick = S.kick || 0, pitch = C.pitch + kick; S.kick = kick * Math.exp(-9 * dt);
   const d = new G.Vector3(Math.sin(C.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(C.yaw) * Math.cos(pitch)), right = new G.Vector3(-Math.cos(C.yaw), 0, Math.sin(C.yaw));
   const drop = u.state === 'drop', dist = drop ? 15 : !u.alive ? 8 : S.ads ? 2.1 : tune.camDist * (u.gliding || u.avatar > 0 ? 1.3 : 1), sh = drop ? 0 : S.ads ? 0.62 : 0.85;
   C.dist += (dist - C.dist) * (1 - Math.exp(-10 * dt));
-  const pivot = new G.Vector3(x, y + (u.crouch ? 1.25 : u.swim ? 1.75 : 1.68) + (drop ? 1.5 : 0), z).addScaledVector(right, sh);
+  const pivot = new G.Vector3(x, y + (u.nok ? 0.95 : u.crouch ? 1.25 : u.swim ? 1.75 : 1.68) + (drop ? 1.5 : 0), z).addScaledVector(right, sh);
   let back = C.dist;
   for (let t = 0.6; t <= C.dist; t += 0.35) { const px = pivot.x - d.x * t, py = pivot.y - d.y * t, pz = pivot.z - d.z * t; if (py < H(px, pz) + 0.35 || solidAt(px, py, pz)) { back = Math.max(0.6, t - 0.35); break; } }
   if (back < 1.4) pivot.addScaledVector(right, 0.12);
@@ -951,11 +1060,11 @@ function syncUnits(alpha, dt) {
     const x = lerp(u.ox, u.x, alpha), y = lerp(u.oy, u.y, alpha), z = lerp(u.oz, u.z, alpha);
     const dist = camera.position.distanceTo(u.ch.root.position);
     u.ch.root.position.set(x, y, z); u.ch.root.rotation.y = angLerp(u.ch.root.rotation.y, u.face, 1 - Math.exp(-18 * dt));
-    u.ch.root.visible = (u.isPlayer || dist < 240) && (u.alive || u.deadT < 6);
+    u.ch.root.visible = (u.isPlayer || (dist < 240 && (dist < 9 || view.sees(x, y + 1, z, 2.6)))) && (u.alive || u.deadT < 6); u.ch.shade(u.isPlayer || dist < 42);
     if (u.comet) { u.comet.position.set(x, y + 1, z); u.comet.rotation.y = S.t * 3; u.comet.visible = true; }
     if (!u.ch.root.visible) continue;
-    u.ch.setLod(!u.isPlayer && dist > 26); if (!u.isPlayer && dist > 90 && ((u.id + S.frame) & 3)) continue; // far bots animate less often
-    u.ch.update(!u.isPlayer && dist > 90 ? dt * 4 : dt, { speed: Math.hypot(u.vx, u.vz), dir: angDiff(u.ch.root.rotation.y, Math.atan2(u.vx, u.vz)), air: !u.onGround && u.state !== 'drop', vy: u.vy, jumps: u.jumps, boost: u.boost || 0, el: u.avatar > 0 ? 'air' : u.el, glide: u.gliding, crouch: u.crouch, swim: u.swim && u.onGround, sw: u.sw, lite: !u.isPlayer && dist > 55, dead: !u.alive, t: S.t + u.id, avatar: u.avatar > 0, cast: u.aimT > 0 ? 0.6 : (!u.human && u.ai.foe && u.ai.seeT > 0.5 ? 0.6 : 0) });
+    u.ch.setLod(!u.isPlayer && dist > 26); const slow = u.isPlayer || dist < 45 ? 1 : dist < 90 ? 2 : 4; if (slow > 1 && (u.id + S.frame) % slow) continue; // far bots animate less often
+    u.ch.update(dt * slow, { speed: Math.hypot(u.vx, u.vz), dir: angDiff(u.ch.root.rotation.y, Math.atan2(u.vx, u.vz)), air: !u.onGround && u.state !== 'drop', vy: u.vy, jumps: u.jumps, boost: u.boost || 0, el: u.avatar > 0 ? 'air' : u.el, glide: u.gliding, nok: !!u.nok, crouch: u.crouch, swim: u.swim && u.onGround, sw: u.sw, lite: !u.isPlayer && dist > 55, dead: !u.alive, t: S.t + u.id, avatar: u.avatar > 0, cast: u.nok ? 0 : u.aimT > 0 ? 0.6 : (!u.human && u.ai.foe && u.ai.seeT > 0.5 ? 0.6 : 0) });
     const show = u.alive && u.state === 'ground' && dist < 20 && !u.swim, hot = show && (u.ch.cast > 0.2 || u.aimT > 0) ? 1 : show ? 0.4 : 0;
     if (show || u.hfx) u.ch.hands.forEach((h, i) => { // the element lives in the hands
       const el = u.avatar > 0 ? EL[i * 2 + ((S.t * 0.8 | 0) & 1)] : u.el; u.hfx = u.hfx || []; let g = u.hfx[i]; if (!g || g.userData.el !== el) { if (g) u.ch.root.remove(g); g = u.hfx[i] = handFx(el); g.userData.k = 0; u.ch.root.add(g); }
@@ -963,11 +1072,18 @@ function syncUnits(alpha, dt) {
       if (hot === 1 && fx() < 0.35) { const a = u.ch.root.rotation.y, c = Math.cos(a), s = Math.sin(a), p = h.position; FX.spark(el === 'earth' ? 'air' : el, x + p.x * c + p.z * s, y + p.y, z - p.x * s + p.z * c, el === 'earth' || el === 'air' ? 0 : 1, 0.3); }
     });
   }
-  for (const m of mons) { const r = m.b.root, x = lerp(m.ox, m.x, alpha), z = lerp(m.oz, m.z, alpha), dist = Math.hypot(camera.position.x - x, camera.position.z - z); r.visible = dist < 220; if (!r.visible) continue; r.position.set(x, lerp(m.oy, m.y, alpha), z); r.rotation.y = angLerp(r.rotation.y, m.face, 1 - Math.exp(-12 * dt)); m.b.setLod(dist > 38); m.b.update(dt, { speed: Math.hypot(m.vx, m.vz), t: S.t + m.id * 3, atk: m.atk, move: m.move, dead: !m.alive }); }
+  for (const m of mons) { const r = m.b.root, x = lerp(m.ox, m.x, alpha), z = lerp(m.oz, m.z, alpha), dist = Math.hypot(camera.position.x - x, camera.position.z - z); r.visible = dist < 220 && (dist < 12 || view.sees(x, m.y + 1.5, z, 5)); if (!r.visible) continue; r.position.set(x, lerp(m.oy, m.y, alpha), z); r.rotation.y = angLerp(r.rotation.y, m.face, 1 - Math.exp(-12 * dt)); m.b.setLod(dist > 38); m.b.update(dt, { speed: Math.hypot(m.vx, m.vz), t: S.t + m.id * 3, atk: m.atk, move: m.move, dead: !m.alive }); }
 }
-let fps = 60, fpsT = 3;
+let fps = 60, fpsT = 3, paceHold = 0; // paceHold: after a step down it does not go up again for a while, every change is a small stop
 /** keeps the picture smooth: lowers the drawing resolution on slow computers, raises it back when there is room */
-function pace(dt) { if (dt <= 0 || manual || CHEAP) return; fps += (1 / dt - fps) * 0.04; if (P.set.showFps) $('fps').textContent = Math.round(fps) + ' kadr/s'; if (P.set.quality !== 'auto') return; if ((fpsT -= dt) > 0) return; fpsT = 2; const pr = renderer.getPixelRatio(), top = Math.min(window.devicePixelRatio || 1, 2); if (fps < 38 && pr > 0.6) renderer.setPixelRatio(Math.max(0.6, pr * 0.85)); else if (fps > 57 && pr < top) renderer.setPixelRatio(Math.min(top, pr * 1.08)); }
+function pace(dt) { if (dt <= 0 || manual || CHEAP) return; fps += (1 / dt - fps) * 0.04; if (P.set.showFps) $('fps').textContent = Math.round(fps) + ' kadr/s'; if (P.set.quality !== 'auto') return; if ((fpsT -= dt) > 0) return; fpsT = 2; paceHold -= 2; const pr = renderer.getPixelRatio(), top = Math.min(window.devicePixelRatio || 1, 2); if (fps < 48 && pr > 0.6) { renderer.setPixelRatio(Math.max(0.6, pr * 0.86)); paceHold = 40; fps = 55; } else if (fps > 57 && pr < top && paceHold <= 0) { renderer.setPixelRatio(Math.min(top, pr * 1.1)); paceHold = 8; } }
+/** builds every shader behind the loading screen, so that nothing has to be built in a fight */
+async function warm() {
+  const g = new G.Group(), put = (o) => { if (o) g.add(o); }; FX.keep.forEach(put); for (const e of EL) { put(handFx(e)); put(shotMesh(e, 0.3)); put(comet(e)); } put(shotMesh('poison', 0.3)); put(crown()); put(ribbon()); put(tornado()); put(waveMesh()); put(stone(1, 1, 1)); put(cracks(0, 0, 1, () => 0)); put(scorch(0, 0, 1, () => 0)); for (const k in LOOTK) put(propMesh(k));
+  for (const k of KM) for (const far of [false, true]) { const b = makeBeast(k); b.setLod(far); put(b.root); }
+  for (const e of [...EL, 'avatar']) { const c = makeChar(e); c.update(0.1, { speed: 0, air: false, t: 0, dead: false }); put(c.root); }
+  g.traverse((o) => { o.frustumCulled = false; }); g.position.y = -400; scene.add(g); try { world.update(S.t, camera, 0.016, { x: 0, z: 0 }, false); /* the light of the sky is part of every shader */ await renderer.compileAsync(scene, camera); for (let i = 0; i < 2; i++) { g.traverse((o) => { o.receiveShadow = !i; }); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); } } catch (e) { console.warn(e); } scene.remove(g);
+}
 function resize() {
   const w = innerWidth, h = innerHeight, pr = renderer.getPixelRatio(); if (canvas.width !== Math.floor(w * pr) || canvas.height !== Math.floor(h * pr)) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
   const sc = canvas.height / (2 * Math.tan(camera.fov * Math.PI / 360)); glowP.mat.uniforms.scale.value = sc; solidP.mat.uniforms.scale.value = sc;
@@ -979,10 +1095,10 @@ function render(alpha, dt) {
   if (S.scene === 'edit') {
     if (editor.E.on) editor.draw(dt, S.t); const f = editor.focus, y = H(f.x, f.z), sn = world.sun; sn.position.copy(world.sunDir).multiplyScalar(130); sn.position.x += f.x; sn.position.y += y; sn.position.z += f.z; sn.target.position.set(f.x, y, f.z); sn.target.updateMatrixWorld(); scene.fog.density = 0.0005; zoneMesh.visible = nextRing.visible = false;
   } else if (S.scene === 'lobby') {
-    const p = lobbyChar.root.position, narrow = innerWidth < 800; const { dx, dz } = lobbyAt, sx = Math.sin(S.t * 0.15) * 0.4, bk = N.party ? 7.4 : 4.9, cx = p.x + dx * bk + dz * sx, cz = p.z + dz * bk - dx * sx, o = narrow ? 0 : N.party ? 0.74 : 0.72; camera.fov = 40; camera.position.set(cx, Math.max(p.y + 1.25, H(cx, cz) + 0.5), cz); camera.lookAt(p.x + dz * o, p.y + (narrow ? 0.75 : 1.2), p.z - dx * o); camera.updateProjectionMatrix(); const sn = world.sun; sn.position.copy(world.sunDir).multiplyScalar(130).add(p); sn.target.position.copy(p); sn.target.updateMatrixWorld(); scene.fog.density = 0.0016;
+    const p = lobbyChar.root.position, narrow = innerWidth < 800; const { dx, dz } = lobbyAt, sx = Math.sin(S.t * 0.15) * 0.4, bk = N.party ? 7.4 : 4.9, cx = p.x + dx * bk + dz * sx, cz = p.z + dz * bk - dx * sx, o = narrow ? 0 : N.party ? 0.16 : 0.12; camera.fov = 40; camera.position.set(cx, Math.max(p.y + 1.25, H(cx, cz) + 0.5), cz); camera.lookAt(p.x + dz * o, p.y + (narrow ? 0.75 : N.party ? 0.72 : 0.83), p.z - dx * o); camera.updateProjectionMatrix(); const sn = world.sun; sn.position.copy(world.sunDir).multiplyScalar(130).add(p); sn.target.position.copy(p); sn.target.updateMatrixWorld(); scene.fog.density = 0.0016;
     lobbyChar.root.rotation.y = Math.atan2(dx, dz) + Math.sin(S.t * 0.5) * (N.party ? 0.12 : 0.35); lobbyChar.update(dt, { speed: 0, air: false, t: S.t, dead: false }); lobbyMates(dt, dx, dz);
   } else if (me) {
-    placeCamera(alpha, dt); syncUnits(alpha, dt); updateHud(dt); matchTags(alpha);
+    placeCamera(alpha, dt); view.set(camera); syncUnits(alpha, dt); updateHud(dt); matchTags(alpha);
     for (const l of loot) if (!l.taken) { l.mesh.visible = Math.abs(l.x - me.x) < 140 && Math.abs(l.z - me.z) < 140; if (!l.mesh.visible) continue; const q = Math.hypot(l.x - me.x, l.z - me.z), far = q > 18; if (l.far !== far) { l.far = far; l.mesh.children.forEach((c) => { c.visible = c.userData.far === far; }); } if (q < 45 && fx() < 0.05) glowP.emit(l.x + fr(-0.3, 0.3), l.y + fr(0.2, 0.6), l.z + fr(-0.3, 0.3), 0, 0.35, 0, l.kind === 'crate' ? 0xffd080 : LOOTK[l.kind].c, 0.9, 0.09, 0.02, 0, 0); }
     const sun = world.sun; sun.position.copy(world.sunDir).multiplyScalar(130); sun.position.x += me.x; sun.position.y += H(me.x, me.z); sun.position.z += me.z; sun.target.position.set(me.x, H(me.x, me.z), me.z); sun.target.updateMatrixWorld();
     zoneMesh.scale.set(Z.r, 1, Z.r); zoneMesh.position.set(Z.x, 100, Z.z); zoneMesh.material.uniforms.t.value = S.t; zoneMesh.visible = Z.r < (S.md.start || 1e4) * 0.97; nextRing.scale.set(Z.tr, 1, Z.tr); nextRing.position.set(Z.tx, 30, Z.tz); nextRing.visible = me.state !== 'drop';
@@ -997,7 +1113,7 @@ function render(alpha, dt) {
    whoever owns the victim takes the damage. The island is the same everywhere because the seed is the same. */
 const byId = (i) => units.find((u) => u.id === i) || mons.find((m) => m.id === i) || null, KM = ['golem', 'wolf', 'spider', 'wyvern'], n0 = (v) => (Number.isFinite(+v) ? +v : 0);
 sendG = (k, d) => { if (S.net) net.cast({ t: 'g', k, s: S.seed, ...d }); };
-const pack = (u) => [u.id, r2(u.x), r2(u.y), r2(u.z), r2(u.vx), r2(u.vy), r2(u.vz), r2(u.face), (u.onGround && u.state !== 'drop' ? 1 : 0) | (u.gliding ? 2 : 0) | (u.crouch ? 4 : 0) | (u.swim ? 8 : 0) | (u.state === 'drop' ? 16 : 0) | (u.boost > 0 ? 32 : 0) | (u.aimT > 0 || (!u.human && u.ai.foe && u.ai.seeT > 0.5) ? 64 : 0) | (u.sw > 0 ? 128 : 0) | (u.jumps > 1 ? 256 : 0), EL.indexOf(u.el), Math.ceil(u.hp), Math.round(u.armor), u.avatar > 0 ? 1 : 0, u.lvl];
+const pack = (u) => [u.id, r2(u.x), r2(u.y), r2(u.z), r2(u.vx), r2(u.vy), r2(u.vz), r2(u.face), (u.onGround && u.state !== 'drop' ? 1 : 0) | (u.gliding ? 2 : 0) | (u.crouch ? 4 : 0) | (u.swim ? 8 : 0) | (u.state === 'drop' ? 16 : 0) | (u.boost > 0 ? 32 : 0) | (u.aimT > 0 || (!u.human && u.ai.foe && u.ai.seeT > 0.5) ? 64 : 0) | (u.sw > 0 ? 128 : 0) | (u.jumps > 1 ? 256 : 0) | (u.nok ? 512 : 0), EL.indexOf(u.el), Math.ceil(u.hp), Math.round(u.armor), u.avatar > 0 ? 1 : 0, u.lvl];
 let tMe = 0, tFar = 0, tZ = 0;
 function sync(dt) {
   const slow1 = net.relayed(); if ((tMe -= dt) < 0) { tMe = slow1 ? 0.075 : 0.05; if (me.alive) net.cast({ t: 'g', k: 's', s: S.seed, u: [pack(me)] }); }
@@ -1012,7 +1128,7 @@ function glide(u, dt) {
 }
 function follow(u, dt) {
   const n = u.nt; if (!n) return; glide(u, dt); const f = n.fl, was = u.onGround; u.vy = n.vy; if (u.state === 'drop' && !(f & 16)) { u.x = n.x; u.z = n.z; land(u); }
-  if (u.tk) trickStep(u, dt);
+  if (u.tk) trickStep(u, dt); if (f & 512) { if (!u.nok) down(u, null); if (S.matchT - u.rvT > 0.5) u.rv = 0; } else if (u.nok && S.matchT - u.nokAt > 1.2) liftUp(u);
   if (u.state === 'drop') { if (fx() < 0.6) glowP.emit(u.x + fr(-1.2, 1.2), u.y + fr(0.5, 3), u.z + fr(-1.2, 1.2), fr(-2, 2), fr(4, 12), fr(-2, 2), ELCOL[u.el], fr(0.8, 1.4), fr(1.6, 2.8), 0.1, 0, 0.5); return; }
   u.onGround = !!(f & 1); u.gliding = !!(f & 2); u.crouch = !!(f & 4); u.swim = !!(f & 8); u.boost = f & 32 ? 0.2 : 0; u.aimT = f & 64 ? 0.6 : 0; u.jumps = u.onGround ? 0 : f & 256 ? 2 : 1; if (!was && u.onGround && nearCam(u.x, u.z, 40)) { snd('step', u.x, u.z, 0.6, 0.8); for (let k = 0; k < 6; k++) SP.emit(KIND.dust, u.x, u.y + 0.08, u.z, fr(-1.8, 1.8), 0.4, fr(-1.8, 1.8), 0xa3916f, 0.7, 0.14, 0.55, 0, 2.6); }
   u.sw = f & 128 ? Math.min(0.95, u.sw + dt / tune.switchTime) : 0; if (u.sw > 0 && fx() < 0.5) FX.spark(u.el, u.x + Math.cos(S.t * 12) * 0.8, u.y + 1 + u.sw, u.z + Math.sin(S.t * 12) * 0.8, 1, 0.5);
@@ -1033,6 +1149,9 @@ function heard(from, d) {
   else if (d.k === 'd') { const by = byId(d.by); if (u && !u.remote && own(by, from) && (d.el in ELCOL)) { rx++; damageUnit(u, clamp(n0(d.g), 0, 400), by, d.el, !!d.h, true); rx--; } }
   else if (d.k === 'e') { const by = byId(d.by); if (u && !u.remote && own(by, from)) { const o = {}; for (const k of ['burn', 'wet', 'slow', 'poison', 'kx', 'kz', 'up']) if (d[k]) o[k] = clamp(n0(d[k]), -40, 40); rx++; affect(u, by, o); rx--; } }
   else if (d.k === 'k') { if (own(u, from) && !u.isMon && u.alive) { u.hitEl = d.el in ELCOL ? d.el : null; u.hitHead = !!d.h; fall(u, byId(d.by)); } }
+  else if (d.k === 'nk') { if (own(u, from) && !u.isMon) down(u, byId(d.by)); }
+  else if (d.k === 'up') { if (own(u, from) && !u.isMon) liftUp(u); }
+  else if (d.k === 'rv') { const by = byId(d.by); if (u && u.nok && u.alive && own(by, from) && by.team === u.team && Math.hypot(by.x - u.x, by.z - u.z) < 5) { u.rv = clamp(n0(d.p), 0, 1); u.rvT = S.matchT; if (u.rv >= 1 && !u.remote) { liftUp(u); sendG('up', { i: u.id }); } } }
   else if (d.k === 'mk') { if (from === S.hostPid && u && u.isMon && u.alive) monFall(u, byId(d.by), LOOTK[d.l] ? d.l : ''); }
   else if (d.k === 't') { const l = loot.find((q) => q.id === d.id); if (l && !l.taken) { l.taken = true; scene.remove(l.mesh); } }
   else if (d.k === 'rn') { if (from === S.hostPid && S.mode === 'duel') duelNext(d.n | 0, d.w.map(n0), !!d.f); }
@@ -1066,9 +1185,9 @@ function emote(u, n) { const c = u ? u.ch : lobbyChar; c.emote(n); if (u) sendG(
 function mark(x, y, z, who) { S.mark = { x, y, z, who, till: S.t + 9 }; FX.pillar(x, z, 0xffd24a, 16, 1.6, 0.5, y); audio.play('loot', { vol: 0.35, rate: 1.4 }); }
 // ---- friends standing next to you in the lobby, names over heads
 const mates = new Map(), tags = new Map(), tp = new G.Vector3();
-function tag(id, x, y, z, name, sub, col, hp) {
+function tag(id, x, y, z, name, sub, col, hp, no) {
   let t = tags.get(id); if (!t) { t = document.createElement('div'); t.className = 'tag'; t.append(document.createElement('span'), document.createElement('small')); if (hp !== undefined) { const h = document.createElement('div'); h.className = 'hb'; h.append(document.createElement('i')); t.append(h); } $('tags').append(t); tags.set(id, t); }
-  tp.set(x, y, z).project(camera); t.style.display = tp.z > 1 || Math.abs(tp.x) > 1.05 ? 'none' : 'block'; t.style.left = (tp.x * 0.5 + 0.5) * innerWidth + 'px'; t.style.top = (-tp.y * 0.5 + 0.5) * innerHeight + 'px'; t.used = S.frame; const [a, b, c] = t.children; if (a.textContent !== name) a.textContent = name; if (b.textContent !== sub) b.textContent = sub; a.style.color = col; if (c) c.firstChild.style.width = clamp(hp, 0, 100) + '%';
+  tp.set(x, y, z).project(camera); t.style.display = tp.z > 1 || Math.abs(tp.x) > 1.05 ? 'none' : 'block'; t.style.left = (tp.x * 0.5 + 0.5) * innerWidth + 'px'; t.style.top = (-tp.y * 0.5 + 0.5) * innerHeight + 'px'; t.used = S.frame; const [a, b, c] = t.children; if (a.textContent !== name) a.textContent = name; if (b.textContent !== sub) b.textContent = sub; a.style.color = col; if (no) { if (t.dataset.no !== no) { t.dataset.no = no; t.classList.add('ally'); t.style.setProperty('--n', col); } t.classList.toggle('far', name === ''); } if (c) c.firstChild.style.width = clamp(hp, 0, 100) + '%';
 }
 const sweep = () => { for (const [k, t] of tags) if (t.used !== S.frame) { t.remove(); tags.delete(k); } };
 function lobbyMates(dt, dx, dz) {
@@ -1081,16 +1200,28 @@ function lobbyMates(dt, dx, dz) {
   }); sweep();
 }
 let mateT = 0;
+// every teammate has a number and a colour: the same on the list, over the head and on the map
+const MATE = ['#ffc83d', '#ff8f45', '#57b6ff', '#6be08f', '#c993ff', '#ff86b4', '#7fe6e0', '#d9d36a'], mateNo = (u) => units.filter((q) => q.team === me.team).indexOf(u), mateCol = (u) => MATE[mateNo(u) % MATE.length], rows = new Map();
+function squadPanel() {
+  if ((mateT -= 1) >= 0) return; mateT = 8; const box = $('mates'), list = me.team && S.mode !== 'tut' ? units.filter((u) => u.team === me.team && u !== me && !u.gone) : [];
+  for (const [u, r] of rows) if (!list.includes(u)) { r.d.remove(); rows.delete(u); }
+  for (const u of list) {
+    let r = rows.get(u); if (!r) { const d = ui.el('div', 'mate'), pic = ui.el('div', 'mpic'), cv = ui.el('canvas'), lv = ui.el('small'), no = ui.el('b', 'mno', String(mateNo(u) + 1)), t = ui.el('div', 'mtx'), nm = ui.el('span', 'mnm'), st = ui.el('span', 'mst'), ar = ui.el('i', 'mar'), bar = ui.el('div', 'mbar'), f = ui.el('i'); d.style.setProperty('--n', mateCol(u)); pic.append(cv, lv); bar.append(f); t.append(nm, st, ar, bar); d.append(no, pic, t); box.append(d); rows.set(u, r = { d, cv, lv, nm, st, ar, f, el: '' }); }
+    const el = u.avatar > 0 ? 'avatar' : u.el, hp = u.alive ? clamp(u.hp / full(u) * 100, 0, 100) : 0, d = Math.hypot(u.x - me.x, u.z - me.z), a = Math.atan2(u.x - me.x, u.z - me.z), talk = net.speaking(u.pid);
+    if (r.el !== el) { r.el = el; const from = document.querySelector(`.pick[data-el=${u.el}] canvas`); if (from) { r.cv.width = from.width; r.cv.height = from.height; r.cv.getContext('2d').drawImage(from, 0, 0); } r.d.classList.toggle('av', el === 'avatar'); }
+    r.nm.textContent = u.name; r.lv.textContent = u.lvl; r.st.textContent = !u.alive ? 'jangdan chiqdi' : u.nok ? (S.matchT - u.rvT < 0.4 ? `${Math.round(u.rv * 100)}%` : `YORDAM ${Math.round(d)} m`) : talk ? '🔊' : u.avatar > 0 ? 'AVATAR' : `${Math.round(d)} m`; r.ar.style.display = u.alive ? '' : 'none'; r.ar.style.transform = `rotate(${(-angDiff(C.yaw, a)).toFixed(2)}rad)`; r.f.style.width = hp + '%'; r.d.classList.toggle('dead', !u.alive); r.d.classList.toggle('nok', !!u.nok && u.alive); r.d.classList.toggle('low', hp < 30); r.d.classList.toggle('talk', talk);
+  }
+}
 function matchTags(alpha) {
-  if (S.net && !S.over) for (const u of units) if (u.human && u !== me && u.alive && (u.team && u.team === me.team || (nearCam(u.x, u.z, 60) && (S.mode === 'duel' || ((u.tagV = (S.frame + u.id) % 12 ? u.tagV : sees(me, u))))))) { const d = Math.hypot(u.x - me.x, u.z - me.z); tag(u.pid, lerp(u.ox, u.x, alpha), lerp(u.oy, u.y, alpha) + (u.crouch ? 1.75 : 2.15), lerp(u.oz, u.z, alpha), u.name, (net.speaking(u.pid) ? '🔊 ' : '') + (S.mode === 'duel' ? '' : Math.round(d) + ' m'), u.team ? '#7dffa4' : '#ff9a8a', u.hp / LV.hp(u) * 100); }
-  if (S.mode === 'team' && !S.over) for (const u of units) if (!u.human && u.alive) { const d = Math.hypot(u.x - me.x, u.z - me.z), al = u.team === me.team; if (al || (d < 45 && ((u.tagV = (S.frame + u.id) % 12 ? u.tagV : sees(me, u))))) tag('u' + u.id, lerp(u.ox, u.x, alpha), lerp(u.oy, u.y, alpha) + 2.15, lerp(u.oz, u.z, alpha), u.name, al ? Math.round(d) + ' m' : '', al ? '#6db8ff' : '#ff7a6a', u.hp / LV.hp(u) * 100); }
+  if (S.net && !S.over) for (const u of units) if (u.human && u !== me && u.alive && (u.team && u.team === me.team || (nearCam(u.x, u.z, 60) && (S.mode === 'duel' || ((u.tagV = (S.frame + u.id) % 12 ? u.tagV : sees(me, u))))))) { const d = Math.hypot(u.x - me.x, u.z - me.z); tag(u.pid, lerp(u.ox, u.x, alpha), lerp(u.oy, u.y, alpha) + (u.crouch ? 1.75 : 2.15), lerp(u.oz, u.z, alpha), u.team && d > 70 ? '' : u.name, (net.speaking(u.pid) ? '🔊 ' : '') + (S.mode === 'duel' ? '' : u.nok && u.team ? 'YIQILDI' : Math.round(d) + ' m'), u.team ? mateCol(u) : '#ff9a8a', u.hp / full(u) * 100, u.team ? String(mateNo(u) + 1) : ''); }
+  if (S.mode === 'team' && !S.over) for (const u of units) if (!u.human && u.alive) { const d = Math.hypot(u.x - me.x, u.z - me.z), al = u.team === me.team; if (al || (d < 45 && ((u.tagV = (S.frame + u.id) % 12 ? u.tagV : sees(me, u))))) tag('u' + u.id, lerp(u.ox, u.x, alpha), lerp(u.oy, u.y, alpha) + 2.15, lerp(u.oz, u.z, alpha), al && d > 70 ? '' : u.name, al ? (u.nok ? 'YIQILDI' : Math.round(d) + ' m') : u.nok ? 'yiqildi' : '', al ? mateCol(u) : '#ff7a6a', u.hp / full(u) * 100, al ? String(mateNo(u) + 1) : ''); }
   if (S.mark && S.t < S.mark.till) tag('mark', S.mark.x, S.mark.y + 0.8, S.mark.z, '▼', `${S.mark.who} · ${Math.round(Math.hypot(S.mark.x - me.x, S.mark.z - me.z))} m`, '#ffd24a'); sweep();
-  if ((mateT -= 1) < 0) { mateT = 12; const box = $('mates'); box.textContent = ''; if (me.team) for (const u of units) if (u.team === me.team && u !== me) { const d = document.createElement('div'), b = document.createElement('div'), f = document.createElement('i'); d.className = 'mate' + (u.alive ? '' : ' dead'); d.textContent = (net.speaking(u.pid) ? '🔊 ' : '') + u.name + (u.alive ? '' : ' (yiqildi)'); b.className = 'bar'; f.style.width = (u.alive ? clamp(u.hp / LV.hp(u) * 100, 0, 100) : 0) + '%'; f.style.background = '#5df08a'; b.append(f); d.append(b); box.append(d); } }
+  squadPanel();
 }
 /** a hidden tab gets no frames; in a match with friends the game must go on, so a small timer drives it */
 function keepAlive() { try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),40)']))); w.onmessage = () => { if (!document.hidden || !S.net || !ready || manual) return; const now = performance.now(); let d = Math.min(0.5, (now - (last || now)) / 1000); last = now; while (d > 0) { step(STEP); d -= STEP; } }; } catch { /* then the match waits while the tab is hidden */ } }
 function applySet() {
-  const q = P.set.quality; CONFIG.fov.value = P.set.fov; CONFIG.volume.value = P.set.vol; audio.setVolume(); audio.musicVol = P.set.music; net.voiceVol(); $('fps').style.display = P.set.showFps ? 'block' : 'none'; if (CHEAP) return; SP.q = q === 'low' ? 0.45 : q === 'mid' ? 0.75 : 1; if (world) world.sun.castShadow = q !== 'low';
+  const q = P.set.quality; CONFIG.fov.value = P.set.fov; CONFIG.volume.value = P.set.vol; audio.setVolume(); audio.musicVol = P.set.music; net.voiceVol(); $('fps').style.display = P.set.showFps ? 'block' : 'none'; if (CHEAP) return; SP.q = q === 'low' ? 0.45 : q === 'mid' ? 0.75 : 1; if (world) { world.sun.castShadow = q !== 'low'; world.grass.thick = q === 'low' ? 0.35 : q === 'mid' ? 0.7 : 1; } NEAR.value = q === 'low' ? 42 : q === 'mid' ? 58 : 70;
   if (q !== 'auto') renderer.setPixelRatio(q === 'low' ? 0.6 : q === 'mid' ? Math.min(devicePixelRatio, 0.85) : Math.min(devicePixelRatio, 2));
 }
 
@@ -1115,7 +1246,7 @@ function step(dt) {
       if (input.pressed('KeyM')) { S.bigMap = !S.bigMap; $('bigmap').classList.toggle('show', S.bigMap); hudSlow = 0; if (S.bigMap && document.pointerLockElement) { input.hadLock = false; document.exitPointerLock(); } }
     } else if (input.pressed('Enter')) { toLobby(); input.endStep(); return; }
     targets = units.concat(mons); for (const u of targets) { u.ox = u.x; u.oy = u.y; u.oz = u.z; }
-    if (!S.over) S.matchT += dt; if (S.mode === 'duel' && !S.over) duelTick(dt); if (!S.over && (S.mode === 'team' || S.mode === 'wave' || S.mode === 'free')) fieldTick(dt); if (S.specT > 0) S.specT -= dt;
+    if (!S.over) S.matchT += dt; if (S.mode === 'duel' && !S.over) duelTick(dt); if (S.mode === 'tut') tutTick(dt); if (S.scene === 'lobby') { input.endStep(); return; } if (!S.over && (S.mode === 'team' || S.mode === 'wave' || S.mode === 'free')) fieldTick(dt); if (S.specT > 0) S.specT -= dt;
     updatePlayer(dt);
     for (const u of units) { if (u.isPlayer || !u.alive) continue; if (u.remote) follow(u, dt); else updateBot(u, dt); }
     if (S.net) sync(dt);
@@ -1123,7 +1254,7 @@ function step(dt) {
     if (S.mode !== 'duel') updateMons(dt); updateProjs(dt); updateHazards(dt); templeFire(); updateZone(dt);
     if (S.won && !S.vic && S.overT > 0.35 && me.alive && me.onGround && Math.hypot(me.vx, me.vz) < 0.5) { S.vic = true; emote(me, ['cheer', 'flex', 'lazgi', 'salto'][fx() * 4 | 0]); }
     if (S.ffa && S.over && S.net && !still() && S.overT > 1) { sendG('by', {}); S.net = false; net.leave(); } // out of an online match: the others play on without this computer
-    if (S.over && S.scene === 'play') { S.overT += dt; if (S.overT > 2.2) showOver(); }
+    if (S.over && S.scene === 'play') { S.overT += dt; if (S.won) victory(dt); if (S.overT > (S.won ? 4 : 2.2)) showOver(); } else if (S.scene === 'over' && S.won) { S.overT += dt; victory(dt); }
     S.shake = Math.max(0, S.shake - dt * 2.4); FX.update(dt); glowP.update(dt); solidP.update(dt); SP.update(dt); debris.update(dt);
     if (S.scene === 'play' && !S.bigMap && input.hadLock && !input.locked && !S.over && !ui.typing()) setScene('pause');
   } else if (S.scene === 'pause') { if (input.pressed('KeyP') || input.pressed('Escape') || input.pressed('Enter')) { setScene('play'); } }
@@ -1133,12 +1264,12 @@ const amb = { wind: 0, leaves: 0, rain: 0, shore: 0, fire: 0 }; let ambT = 0, bi
 function ambience(dt) { // wind, leaves, rain, water edge and birds follow the place and the weather
   if ((ambT -= dt) > 0) return; ambT = 0.25; const w = world.weather, lob = S.scene === 'lobby', x = lob ? lobbyAt.x : me ? me.x : 0, z = lob ? lobbyAt.z : me ? me.z : 0, high = me && me.state === 'drop' && !lob, quiet = S.scene === 'pause' ? 0.3 : 1;
   let wet = 0; for (let k = 0; k < 8; k++) { const a = k * 0.785, h = H(x + Math.cos(a) * 9, z + Math.sin(a) * 9); if (h < WATER) wet += 0.09; if (H(x + Math.cos(a) * 26, z + Math.sin(a) * 26) < WATER) wet += 0.03; }
-  const T = S.mode === 'duel' && !lob ? ARENA : SITES[0] || { x: 1e5, z: 1e5 }, td = Math.hypot(x - T.x, z - T.z); amb.wind = (high ? 0.75 : 0.1 + w.wind * 0.16) * quiet; amb.leaves = high ? 0 : 0.03 + w.wind * 0.06; amb.rain = w.rain * 0.42 * quiet; amb.shore = high ? 0 : Math.min(0.55, wet) * quiet; amb.fire = Math.max(0, 0.4 * (1 - td / 24)) + (hazards.some((h) => h.el === 'fire' && Math.hypot(h.x - x, h.z - z) < 16) ? 0.4 : 0); audio.ambience(amb);
+  const T = inArena() && !lob ? ARENA : SITES[0] || { x: 1e5, z: 1e5 }, td = Math.hypot(x - T.x, z - T.z); amb.wind = (high ? 0.75 : 0.1 + w.wind * 0.16) * quiet; amb.leaves = high ? 0 : 0.03 + w.wind * 0.06; amb.rain = w.rain * 0.42 * quiet; amb.shore = high ? 0 : Math.min(0.55, wet) * quiet; amb.fire = Math.max(0, 0.4 * (1 - td / 24)) + (hazards.some((h) => h.el === 'fire' && Math.hypot(h.x - x, h.z - z) < 16) ? 0.4 : 0); audio.ambience(amb);
   if ((birdT -= 0.25) < 0) { birdT = 2.5 + fx() * 6; if (w.rain < 0.2 && !high) audio.play(fx() < 0.6 ? 'bird1' : 'bird2', { vol: 0.07 + fx() * 0.07, pan: fr(-0.9, 0.9), dist: 0, rate: fr(0.85, 1.25), wet: 0.8 }); }
 }
 const templeFire = () => { if (me) flamesTick(); };
 function flamesTick(o) { for (const f of world.flames) { if ((o ? Math.hypot(f.x - o.x, f.z - o.z) > 120 : !nearCam(f.x, f.z, 95)) || fx() < 0.5) continue; if (f.el === 'earth') { if (fx() < 0.4) solidP.emit(f.x + fr(-0.4, 0.4), f.y + fr(0, 0.8), f.z + fr(-0.4, 0.4), fr(-0.4, 0.4), fr(0.4, 1.4), fr(-0.4, 0.4), 0xa58a60, 1, 0.16, 0.08, 1, 1); } else FX.spark(f.el, f.x + fr(-0.25, 0.25), f.y, f.z + fr(-0.25, 0.25), 1, 0.5); } }
-function pick(el) { S.pick = el; if (P.el !== el) { P.el = el; save(); net.refresh(); ui.draw(); } markEl(el); if (lobbyChar) { lobbyChar.setEl(el); const p = lobbyChar.root.position; FX.burst(el, p.x, p.y + 1, p.z, 18, 4); } $('jumpdesc').textContent = ELJUMP[el] + ' · E: ' + ABIL[el] + ' · Q: ' + SUPER[el]; audio.play(el, { vol: 0.4 }); }
+function pick(el) { S.pick = el; if (P.el !== el) { P.el = el; save(); net.refresh(); ui.draw(); } markEl(el); if (lobbyChar) { lobbyChar.setEl(el); const p = lobbyChar.root.position; FX.burst(el, p.x, p.y + 1, p.z, 18, 4); } $('heroname').textContent = document.querySelector(`.pick[data-el=${el}] b`).textContent; $('jumpdesc').textContent = ELJUMP[el] + ' · E: ' + ABIL[el] + ' · Q: ' + SUPER[el]; audio.play(el, { vol: 0.4 }); }
 
 // ------------------------------------------------------------------ touch controls -----------------------
 input.axisX = 0; input.axisZ = 0;
@@ -1163,9 +1294,9 @@ function setupTouch() {
 let acc = 0, last = 0; const manual = params.get('manual') === '1';
 function frame(now) {
   // on a slow computer the browser favours drawing and lets network messages wait for many seconds; a timer in between gives them their turn
-  if (last && now - last > 21) setTimeout(() => requestAnimationFrame(frame), 0); else requestAnimationFrame(frame); if (manual || !ready) return;
-  if (!last) last = now; const d = Math.min(0.1, (now - last) / 1000); last = now; acc += d; let n = 0;
-  while (acc >= STEP && n++ < 5) { step(STEP); acc -= STEP; } if (acc > STEP * 5) acc = 0; render(acc / STEP, d);
+  if (last && now - last > 45 && (N.party || S.net) && !((S.frame || 0) & 3)) setTimeout(() => requestAnimationFrame(frame), 0); else requestAnimationFrame(frame); if (manual || !ready) return;
+  if (!last) last = now; const d = Math.min(0.1, (now - last) / 1000); last = now; const sl = slowmo(); acc += d * sl; let n = 0;
+  while (acc >= STEP && n++ < 5) { step(STEP); acc -= STEP; } if (acc > STEP * 5) acc = 0; render(acc / STEP, d * sl);
 }
 window.game = {
   get scene() { return S.scene; },
@@ -1174,28 +1305,30 @@ window.game = {
   hold(c, on = true) { if (on) input.down.add(c); else input.down.delete(c); },
   step(n = 1) { for (let i = 0; i < n; i++) step(STEP); render(1, STEP); },
   events,
-  net: N, dev: params.get('dev') === '1' ? { mate: () => { const q = units.find((u) => u.remote && u.human); return q; }, run: (n) => { while (n-- > 0 && S.scene === 'play') step(STEP); return S.scene; }, prof: (n) => { const t = {}; for (const [k, f] of [['step', () => step(STEP)], ['sync', () => syncUnits(1, STEP)], ['hud', () => updateHud(STEP)]]) { const a = performance.now(); for (let i = 0; i < n; i++) f(); t[k] = r2((performance.now() - a) / n); } return { ...t, calls: renderer.info.render.calls, tri: renderer.info.render.triangles }; }, raw: () => units, hit: (t, d) => damageUnit(t, d, me, me.el), units: () => units.map((u) => ({ n: u.name, el: u.el, x: u.x, y: u.y, z: u.z, hp: u.hp, a: u.alive })), face: (y, p = 0.05) => { C.yaw = y; C.pitch = p; }, tp(x, z) { me.x = me.ox = x; me.z = me.oz = z; me.y = me.oy = floorAt(x, z); me.fallTop = me.y; me.vx = me.vy = me.vz = 0; }, H, me: () => me, mons: () => mons, addMonster, steal: (el) => steal(me, el, 'test'), kill: (i) => { const t = units[i]; if (t !== me) kill(t, me); return [t.own, t.name]; }, hurt: (d) => { rx++; damageUnit(me, d, units.find((u) => !u.human && u.alive), 'fire', false, true); rx--; }, killMon: (k) => killMon(k, me), weather: (n) => world.setWeather(n, true), world: () => world, info: () => renderer.info.render, clearBots: () => units.forEach((u) => { if (!u.isPlayer) { u.x = u.ox = 480; u.z = u.oz = 0; } }), look(yaw, pitch) { C.yaw = yaw; C.pitch = pitch; }, meter() { me.mkills += me.avNeed; checkAvatar(me); }, near(n = 3, d = 12) { units.filter((u) => !u.isPlayer && u.alive).slice(0, n).forEach((u, i) => { const a = C.yaw + (i - (n - 1) / 2) * 0.35; u.x = u.ox = me.x + Math.sin(a) * d; u.z = u.oz = me.z + Math.cos(a) * d; u.y = u.oy = H(u.x, u.z); if (u.state === 'drop') land(u, true); }); } } : undefined,
+  net: N, dev: params.get('dev') === '1' ? { gl: renderer, scene, cam: camera, sets: P.set, mate: () => { const q = units.find((u) => u.remote && u.human); return q; }, run: (n) => { while (n-- > 0 && S.scene === 'play') step(STEP); return S.scene; }, prof: (n) => { const t = {}; for (const [k, f] of [['step', () => step(STEP)], ['sync', () => syncUnits(1, STEP)], ['hud', () => updateHud(STEP)]]) { const a = performance.now(); for (let i = 0; i < n; i++) f(); t[k] = r2((performance.now() - a) / n); } return { ...t, calls: renderer.info.render.calls, tri: renderer.info.render.triangles }; }, raw: () => units, hit: (t, d) => damageUnit(t, d, me, me.el), units: () => units.map((u) => ({ n: u.name, el: u.el, x: u.x, y: u.y, z: u.z, hp: u.hp, a: u.alive })), face: (y, p = 0.05) => { C.yaw = y; C.pitch = p; }, tp(x, z) { me.x = me.ox = x; me.z = me.oz = z; me.y = me.oy = floorAt(x, z); me.fallTop = me.y; me.vx = me.vy = me.vz = 0; }, H, me: () => me, mons: () => mons, addMonster, steal: (el) => steal(me, el, 'test'), kill: (i) => { const t = units[i]; if (t !== me) kill(t, me); return [t.own, t.name]; }, hurt: (d) => { rx++; damageUnit(me, d, units.find((u) => !u.human && u.alive), 'fire', false, true); rx--; }, killMon: (k) => killMon(k, me), weather: (n) => world.setWeather(n, true), world: () => world, info: () => renderer.info.render, clearBots: () => units.forEach((u) => { if (!u.isPlayer) { u.x = u.ox = 480; u.z = u.oz = 0; } }), look(yaw, pitch) { C.yaw = yaw; C.pitch = pitch; }, meter() { me.mkills += me.avNeed; checkAvatar(me); }, near(n = 3, d = 12) { units.filter((u) => !u.isPlayer && u.alive).slice(0, n).forEach((u, i) => { const a = C.yaw + (i - (n - 1) / 2) * 0.35; u.x = u.ox = me.x + Math.sin(a) * d; u.z = u.oz = me.z + Math.cos(a) * d; u.y = u.oy = H(u.x, u.z); if (u.state === 'drop') land(u, true); }); } } : undefined,
 };
 (async function boot() {
   $('loading').classList.add('show');
   if (params.get('net') !== '0') find(); try {
     $('loadtxt').textContent = 'Qahramonlar tayyorlanmoqda…'; await loadModels(); $('loadtxt').textContent = 'Orol tayyorlanmoqda…'; await new Promise((ok) => requestAnimationFrame(() => ok())); propMat = paintMat(1); renderSounds();
-    enterWorld('small'); initShots(); debris = new Debris(scene, pebble(), rockM(), groundAt); makeZoneVisuals();
+    enterWorld('small'); initShots(); debris = new Debris(scene, pebble(), rockM(), groundAt); makeZoneVisuals(); applySet(); await warm();
   } catch (e) { $('loadtxt').textContent = "Yuklashda xato: " + e.message; throw e; }
   document.querySelectorAll('[data-ic]').forEach((e) => { e.insertAdjacentHTML('afterbegin', icon(e.dataset.ic, +e.dataset.sz || 26)); });
   $('startBtn').addEventListener('click', () => playNow());
   document.querySelectorAll('.pick').forEach((b) => b.addEventListener('click', () => pick(b.dataset.el)));
   document.querySelectorAll('#elbar .elbtn').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (S.scene === 'play') setEl(b.dataset.el); }));
   $('resumeBtn').addEventListener('click', () => setScene('play'));
+  $('tutx').addEventListener('click', () => { if (S.scene === 'play' && S.mode === 'tut') tutNext(); });
+  $('spec').addEventListener('pointerdown', () => { input.hit.add('KeyD'); });
   $('quitBtn').addEventListener('click', () => toLobby());
-  $('againBtn').addEventListener('click', () => toLobby());
+  $('againBtn').addEventListener('click', () => toLobby()); $('replayBtn').addEventListener('click', () => { toLobby(); playNow(); });
   $('mute').addEventListener('click', () => { audio.setMuted(!audio.muted); $('mute').classList.toggle('off', audio.muted); });
   A.busy = () => S.scene !== 'lobby' && S.scene !== 'loading'; initCreator({ edit: (m) => openEditor(m), choose: (m) => { S.map = m; S.lobbyMode = 'map'; net.setMode('map'); ui.draw(); } });
   setupTouch(); S.pick = EL.includes(P.el) ? P.el : 'fire';
-  ui.init({ quiet: params.has('manual') || params.has('scene') || params.has('quiet'), play: () => playNow(), alone: (mode) => { if (ready && S.scene === 'lobby' && !N.party) begin({ mode, hard: true }); }, mode: () => S.lobbyMode || 'br', map: () => S.map, setMode: (m) => { S.lobbyMode = m; }, account: () => { applySet(); if (S.scene === 'lobby') pick(EL.includes(P.el) ? P.el : 'fire'); }, emotes: () => emotePanel(), inMatch: () => S.scene !== 'lobby', toLobby: () => { leaveEdit(); if (S.scene !== 'lobby') toLobby(); }, sound: (n) => audio.play(n, { vol: 0.35 }), apply: applySet, unlock: () => { input.hadLock = false; input.down.clear(); }, lock: () => { if (S.scene === 'play' && canvas.requestPointerLock && !isTouch) { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* a click will do it */ } } },
+  ui.init({ quiet: params.has('manual') || params.has('scene') || params.has('quiet'), play: () => playNow(), alone: (mode) => { if (ready && S.scene === 'lobby' && !N.party) begin({ mode, hard: true }); }, mode: () => S.lobbyMode || 'br', map: () => S.map, setMode: (m) => { S.lobbyMode = m; }, account: () => { applySet(); if (S.scene === 'lobby') pick(EL.includes(P.el) ? P.el : 'fire'); }, tutorial, first: () => tutorial(), emotes: () => emotePanel(), inMatch: () => S.scene !== 'lobby', toLobby: () => { leaveEdit(); if (S.scene !== 'lobby') toLobby(); }, sound: (n) => audio.play(n, { vol: 0.35 }), apply: applySet, unlock: () => { input.hadLock = false; input.down.clear(); }, lock: () => { if (S.scene === 'play' && canvas.requestPointerLock && !isTouch) { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* a click will do it */ } } },
     net: { go: (o) => { leaveEdit(); if (S.scene !== 'lobby') toLobby(); begin({ mode: modeOf(o.mode).id, map: o.map ? cleanMap(o.map) : null, rules: cleanRules(o.rules), seed: o.seed >>> 0 || 1, bots: clamp(o.bots | 0, 0, 100), ffa: !!o.ffa, players: o.players.slice(0, 8).map((q) => ({ pid: String(q.pid), nick: cleanName(q.nick) || 'Jangchi', el: EL.includes(q.el) ? q.el : 'fire' })), host: false, hostPid: String(o.hostPid) }); }, start: () => playNow(), game: (c, d) => { if (d.k === 'le') { const q = mates.get(c); if (q && EMOTES[d.n]) q.ch.emote(d.n); } else heard(c, d); }, left: leftMatch } });
   applySet(); keepAlive();
-  ready = true; if (!manual) portraits(); toLobby(); pick(EL.includes(params.get('el')) ? params.get('el') : S.pick);
+  ready = true; if (!manual || params.has('faces')) portraits(); toLobby(); pick(EL.includes(params.get('el')) ? params.get('el') : S.pick);
   if (params.get('scene') === 'play') { begin({ skip: params.get('skipdrop') === '1', mode: params.get('mode') || 'br' }); }
   render(1, STEP); requestAnimationFrame(frame);
 })();

@@ -36,9 +36,24 @@ export function createRenderer(canvas) {
   r.outputColorSpace = THREE.SRGBColorSpace;
   r.toneMapping = THREE.ACESFilmicToneMapping;
   r.toneMappingExposure = 1.0;
+  r.debug.checkShaderErrors = new URLSearchParams(location.search).get('dev') === '1' && new URLSearchParams(location.search).has('shaders'); // asking for the log makes the browser stop and wait
   r.shadowMap.enabled = !CHEAP;
   r.shadowMap.type = THREE.PCFSoftShadowMap;
   return r;
+}
+
+/** what the camera sees this frame */
+export const view = { f: new THREE.Frustum(), m: new THREE.Matrix4(), s: new THREE.Sphere(),
+  set(cam) { cam.updateMatrixWorld(); this.f.setFromProjectionMatrix(this.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); },
+  sees(x, y, z, r) { this.s.center.set(x, y, z); this.s.radius = r; return this.f.intersectsSphere(this.s); } };
+/** a hidden body does not work out the places of its bones */
+export const lazy = (o) => { const f = o.updateMatrixWorld; o.updateMatrixWorld = function (x) { if (this.visible) f.call(this, x); }; return o; };
+/** one big crowd of copies becomes many small ones by place, so that those out of sight are not drawn */
+export function splitCrowd(im, cell, into) {
+  const by = new Map(), m = new THREE.Matrix4(), p = new THREE.Vector3();
+  for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); p.setFromMatrixPosition(m); const k = Math.floor(p.x / cell) + ',' + Math.floor(p.z / cell); if (!by.has(k)) by.set(k, []); by.get(k).push(m.clone()); }
+  for (const l of by.values()) { const q = new THREE.InstancedMesh(im.geometry, im.material, l.length); l.forEach((a, i) => q.setMatrixAt(i, a)); q.castShadow = im.castShadow; q.receiveShadow = im.receiveShadow; q.computeBoundingSphere(); into.add(q); }
+  im.dispose();
 }
 
 /** An unlit glowing mesh (energy, eyes, runes). */
