@@ -1,4 +1,8 @@
 // Elements: Battle - rules and flow. Logic runs on a fixed step; all gameplay randomness uses rng().
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { THREE, CHEAP, params, tune, setSeed, rng, rr, clamp, lerp, angLerp, angDiff, fx, fr, createRenderer, glow, view, Particles, audio, input, installInput } from './engine.js';
 import { EL, ELNAME, ELCOL, ELDEF, ELJUMP, SUPER, LEVELS, BEAST } from './elements.js';
 import { createFx } from './fx.js';
@@ -74,8 +78,17 @@ const SWIM = 1.28; // deeper than this and you swim
 /** what a body stands on: the ground, or the water line once it is too deep to wade */
 const floorAt = (x, z) => Math.max(groundAt(x, z), WATER - SWIM);
 const depthAt = (u) => (groundAt(u.x, u.z) < WATER ? WATER - groundAt(u.x, u.z) : 0);
-const hear = (x, z) => { if (!me) return {}; const dx = x - me.x, dz = z - me.z, d = Math.hypot(dx, dz); return { dist: d, pan: d > 1 ? (-Math.cos(C.yaw) * dx + Math.sin(C.yaw) * dz) / d * 0.8 : 0 }; };
-const snd = (name, x, z, vol = 0.6, rate = 1) => audio.play(name, { ...hear(x, z), vol, rate });
+/** whose ears: yours, or the teammate's you are watching */
+const ears = () => (!me.alive && !(S.specT > 0) && S.spec && S.spec.alive ? S.spec : me);
+const hear = (x, z, y) => { if (!me) return {}; const q = ears(), dx = x - q.x, dz = z - q.z, dy = (y ?? Math.min(q.y, Math.max(groundAt(x, z), WATER) + 3)) - q.y, h = Math.hypot(dx, dz), sy = Math.sin(C.yaw), cy = Math.cos(C.yaw); return { dist: Math.hypot(h, dy), pan: h > 1 ? (-cy * dx + sy * dz) / h * 0.8 : 0, back: h > 2 ? Math.max(0, -(sy * dx + cy * dz) / h) : 0 }; };
+const snd = (name, x, z, vol = 0.6, rate = 1, far = 0) => audio.play(name, { ...hear(x, z), vol, rate, far });
+/** one step each time a foot of the drawn body lands; bodies that are not drawn step by the metre. True when it sounded. */
+function footstep(u, v, dt) {
+  const c = u.ch, seen = performance.now() - (c.kt || -999) < 120 && !u.swim && !u.crouch, run = v > 5, landed = seen && c.foot !== u.foot; u.step += v * dt; u.foot = c.foot;
+  if (!(landed ? u.step > 0.5 : u.step > (seen ? 4 : u.swim ? 2.5 : run ? 2.35 : 1.35))) return false;
+  u.step = 0; const own = u === ears(), pal = me.team && u.team === me.team, vol = (own ? 0.3 : pal ? 0.36 : 0.62) * (u.crouch ? 0.3 : run ? 1 : 0.6);
+  snd(u.swim ? 'swim' : depthAt(u) > 0.12 ? 'stepWater' : stepAt(u.x, u.z) > -99 || SITES.some((q) => Math.hypot(q.x - u.x, q.z - u.z) < q.r * 0.4) ? 'stepStone' : 'step', u.x, u.z, vol, run ? 1 : 0.92, u.crouch ? 12 : run ? 0 : 26); return true;
+}
 // levels: experience from monsters and fighters makes a fighter tougher and opens new powers
 const LV = { max: 8, need: (l) => 45 + 35 * l, hp: (u) => tune.hp + 12 * (u.lvl - 1), dmg: (u) => 1 + 0.06 * (u.lvl - 1) + (u.lvl >= 7 ? 0.12 : 0), cd: (u) => (u.lvl >= 5 ? 0.6 : 1), cost: (u) => (u.lvl >= 6 ? 0.7 : 1) };
 function gainXp(u, n) {
@@ -303,7 +316,7 @@ function damageUnit(t, dmg, by, el, head, raw) {
   if (t.isPlayer && dmg > 0) { S.vig = Math.min(1, S.vig + dmg / 40); S.shake = Math.max(S.shake, Math.min(0.5, dmg / 60)); if (by) showDir(by.x, by.z); if (dmg > 4) { audio.play('body', { vol: 0.7 }); audio.play('hurt', { vol: 0.32 }); } }
   if (t.hp <= 0) kill(t, by || t.lastHitBy);
 }
-function hitMark(t, dmg, head, el) { S.hits = (S.hits || 0) + 1; if (dmg >= 1 || S.hitT <= 0) { S.hitT = 0.16; if (dmg >= 1) { snd(head ? 'head' : 'body', t.x, t.z, head ? 0.8 : 0.6); dmgNum(t.x, t.y + (t.isMon ? t.d.tall * 0.8 : 2.1), t.z, Math.round(dmg), head); } } ev('hit', { el, dmg: Math.round(dmg) }); }
+function hitMark(t, dmg, head, el) { S.hits = (S.hits || 0) + 1; if (dmg >= 1 || S.hitT <= 0) { S.hitT = 0.16; if (dmg >= 1) { { const h = hear(t.x, t.z); audio.play(head ? 'head' : 'body', { ...h, dist: Math.min(h.dist, 12), vol: head ? 0.8 : 0.6 }); } /* your own hit is always confirmed */ dmgNum(t.x, t.y + (t.isMon ? t.d.tall * 0.8 : 2.1), t.z, Math.round(dmg), head); } } ev('hit', { el, dmg: Math.round(dmg) }); }
 // ---- knocked down: with a teammate still standing a fighter does not go out at once, but crawls and can be lifted
 const NOK_T = () => (S.mode === 'team' ? 20 : 40), full = (u) => (u.nok ? 100 : LV.hp(u)), standing = (t) => units.some((q) => q !== t && q.alive && !q.nok && !q.gone && q.team === t.team);
 const canNok = (t) => !!t.team && !t.isMon && !t.nok && !t.gone && !S.over && t.state === 'ground' && !['duel', 'tut', 'free'].includes(S.mode) && standing(t);
@@ -356,6 +369,7 @@ function steal(u, el, from, force) {
   if (u.isPlayer) { toast(`${ELNAME[el]} unsuri sizniki! Tugma: ${EL.indexOf(el) + 1}`, hex(ELCOL[el])); audio.play('shift', { vol: 0.4, rate: 1.3 }); FX.burst(el, u.x, u.y + 1, u.z, 40, 4); markEl(u.el); ev('steal', { el }); }
   return true;
 }
+const AVCOL = [0xa8481c, 0x2a6f96, 0x8a6a2c, 0x6f9a8e]; // the avatar is circled by four thin threads, one for each element
 function checkAvatar(u) { if (u.avatar <= 0 && score(u) >= u.avNeed && !u.avSaid) { u.avSaid = true; if (u.isPlayer) { banner('AVATAR OCHILDI', 'R tugmasini bosing', 3); audio.sfx('roar'); } } }
 function takeLoot(u, l) {
   if (l.kind === 'heal') { if (u.hp >= LV.hp(u)) return false; u.hp = Math.min(LV.hp(u), u.hp + 45); }
@@ -490,10 +504,11 @@ function superPower(u, dir) {
   if (u.isPlayer) { toast(SUPER[el], hex(ELCOL[el])); S.shake = Math.max(S.shake, 0.5); } ev('super', { el, who: u.name }); return true;
 }
 /** F, H, N: close-range techniques (tricks.js). s = which of the three, yaw = where it goes */
-function trick(u, s, yaw) {
-  const id = u.el + TKEY[s], d = TRICKS[id];
-  if (!u.remote) { if (u.tk || u.tkCd[s] > 0 || u.state !== 'ground' || !u.alive || u.sw > 0 || u.swim || S.freeze > 0) return false; sendG('x', { i: u.id, n: s, f: r2(yaw) }); }
-  u.tkCd[s] = d.cd * LV.cd(u) * (u.avatar > 0 ? 0.5 : 1); u.crouch = false; u.q.length = 0; u.face = yaw; u.tk = { d, s, el: u.el, t: 0, n: 0, f: yaw, hit: new Set(), up: false, down: false, wait: 0 }; u.ch.cast = 1; u.ch.trick(id); u.ch.tk.hold = d.hit.reduce((a, h) => (h.land ? h.t : a), 0);
+function trick(u, s, yaw, v) {
+  const base = u.el + TKEY[s]; if (!u.remote) { u.tkV = u.tkV || [0, 0, 0]; v = TRICKS[base + '2'] ? u.tkV[s] % 2 : 0; }
+  const id = v && TRICKS[base + '2'] ? base + '2' : base, d = TRICKS[id];
+  if (!u.remote) { if (u.tk || u.tkCd[s] > 0 || u.state !== 'ground' || !u.alive || u.sw > 0 || u.swim || S.freeze > 0) return false; sendG('x', { i: u.id, n: s, f: r2(yaw), v }); u.tkV[s]++; }
+  u.tkCd[s] = d.cd * LV.cd(u) * (u.avatar > 0 ? 0.5 : 1); u.crouch = false; u.q.length = 0; u.face = yaw; u.tk = { d, s, el: u.el, t: 0, n: 0, f: yaw, hit: new Set(), up: false, down: false, wait: 0, sp: d.leap && d.dash && !u.remote ? leapTo(u, d, yaw) : 1 }; u.ch.cast = 1; u.ch.trick(id); u.ch.tk.hold = d.hit.reduce((a, h) => (h.land ? h.t : a), 0);
   if (u.avatar > 0) u.avRun = true; snd(u.el, u.x, u.z, 0.5, 1.15); if (u.isPlayer && !(S.tkSeen ||= {})[id]) { S.tkSeen[id] = 1; toast(d.n, hex(ELCOL[u.el])); } ev('trick', { id, who: u.name }); return true;
 }
 /** one moment of a technique: returns the way to go; strikes when the pose strikes */
@@ -508,7 +523,13 @@ function trickStep(u, dt) {
   if (near) trickTrail(u, k, run, sn, cs);
   while (d.hit[k.n] && k.t >= d.hit[k.n].t && !(d.hit[k.n].land && !u.onGround && k.wait < 1.5)) { const h = d.hit[k.n++]; if (!u.remote) strikeAt(u, h, u.x, u.z, k.f, el, new Set()); trickFx(u, d.id, k.n - 1, h, sn, cs); }
   if (k.t >= d.dur) { u.tk = null; u.fireCd = Math.max(u.fireCd, 0.08); }
-  if (!run) return [0, 0, 0]; if (!u.remote) { const q = 1 - Math.exp(-22 * dt), sp = d.dash[2] * (u.slow > 0 ? 0.6 : 1) * (d.sweep || !blocked(u, sn, cs) ? 1 : 0); u.vx += (sn * sp - u.vx) * q; u.vz += (cs * sp - u.vz) * q; } return [sn, cs, d.dash[2]];
+  if (!run) return [0, 0, 0]; if (!u.remote) { const q = 1 - Math.exp(-22 * dt), sp = d.dash[2] * k.sp * (u.slow > 0 ? 0.6 : 1) * (d.sweep || !blocked(u, sn, cs) ? 1 : 0); u.vx += (sn * sp - u.vx) * q; u.vz += (cs * sp - u.vz) * q; } return [sn, cs, d.dash[2] * k.sp];
+}
+/** a leap at an enemy who stands close is made shorter, so that it comes down on them */
+function leapTo(u, d, yaw) {
+  const full = (d.dash[1] - d.dash[0]) * d.dash[2], sn = Math.sin(yaw), cs = Math.cos(yaw); let best = full;
+  for (const o of targets) { if (o === u || !o.alive || (u.team && o.team === u.team) || Math.abs(o.y - u.y) > 3) continue; const dx = o.x - u.x, dz = o.z - u.z, a = dx * sn + dz * cs; if (a > 0 && a < best + 1 && Math.abs(dx * cs - dz * sn) < 1.6) best = Math.max(0.5, a - 1); }
+  return Math.min(1, best / full);
 }
 /** an enemy right in front stops the rush, so the blows land on them and not behind them */
 const blocked = (u, sn, cs) => targets.some((o) => { if (o === u || !o.alive || (u.team && o.team === u.team) || Math.abs(o.y - u.y) > 2) return false; const dx = o.x - u.x, dz = o.z - u.z, a = dx * sn + dz * cs; return a > 0 && a < 1.15 + (o.isMon ? o.d.r : 0) && Math.abs(dx * cs - dz * sn) < 0.9 + (o.isMon ? o.d.r : 0); });
@@ -524,7 +545,7 @@ function strikeAt(u, h, x, z, f, el, done) {
 }
 /** the element streams from the limbs that strike */
 function trickTrail(u, k, run, sn, cs) {
-  const el = k.el, id = k.d.id, a = u.ch.root.rotation.y, c = Math.cos(a), s = Math.sin(a), at = (p) => [u.x + p.x * c + p.z * s, u.y + p.y, u.z - p.x * s + p.z * c], limbs = /^(fire|air)H$/.test(id) ? u.ch.feet() : u.ch.hands.map((h) => h.position);
+  const el = k.el, id = k.d.id.replace('2', ''), a = u.ch.root.rotation.y, c = Math.cos(a), s = Math.sin(a), at = (p) => [u.x + p.x * c + p.z * s, u.y + p.y, u.z - p.x * s + p.z * c], limbs = /^(fire|air)H$/.test(id) || k.d.feet ? u.ch.feet() : u.ch.hands.map((h) => h.position);
   for (const p of limbs) { const [x, y, z] = at(p); if (el === 'fire') SP.emit(KIND.flame, x, y, z, fr(-0.4, 0.4), fr(0.2, 1), fr(-0.4, 0.4), 0xffffff, fr(0.14, 0.26), 0.18, 0.3, -1, 1); else if (el === 'water') { if (fx() < 0.3) SP.emit(KIND.spray, x, y, z, fr(-0.5, 0.5), 0.2, fr(-0.5, 0.5), 0x4f8fae, 0.24, 0.07, 0.2, 5, 1); SP.emit(KIND.drop, x, y, z, fr(-1, 1), fr(0, 1), fr(-1, 1), 0x8fd8ec, 0.4, 0.05, 0.03, 9, 0.6); } else if (el === 'air') SP.emit(KIND.wisp, x, y, z, fr(-0.6, 0.6), 0.1, fr(-0.6, 0.6), 0xe4f4f0, 0.32, 0.14, 0.36, 0, 2); else if (fx() < 0.5) SP.emit(KIND.dust, x, y, z, fr(-0.4, 0.4), 0.2, fr(-0.4, 0.4), 0x9c8a6c, 0.5, 0.12, 0.4, 0.4, 1); }
   if (!run) return; const bx = u.x - sn * 0.5, bz = u.z - cs * 0.5;
   if (id === 'waterH') for (let i = 0; i < 3; i++) { const q = fr(-0.8, 0.8); SP.emit(i % 3 ? KIND.spray : KIND.drop, u.x + cs * q + sn * 0.6, u.y + 0.15, u.z - sn * q + cs * 0.6, cs * q * 3 + sn * 5, fr(1, 3.6), -sn * q * 3 + cs * 5, 0x5f98b0, fr(0.3, 0.5), i ? 0.06 : 0.14, i ? 0.04 : 0.45, 9, 0.6); }
@@ -533,10 +554,10 @@ function trickTrail(u, k, run, sn, cs) {
 }
 /** the picture and sound of a strike */
 function trickFx(u, id, n, h, sn, cs) {
-  const el = id.slice(0, -1), kind = id.slice(-1), c = ELCOL[el], x = u.x, y = u.y, z = u.z, px = x + sn * 1.3, pz = z + cs * 1.3, gy = Math.max(groundAt(x, z), WATER), big = kind === 'N';
+  id = id.replace('2', ''); const el = id.slice(0, -1), kind = id.slice(-1), c = ELCOL[el], x = u.x, y = u.y, z = u.z, px = x + sn * 1.3, pz = z + cs * 1.3, gy = Math.max(groundAt(x, z), WATER), big = kind === 'N';
   snd(el + 'Hit', x, z, big ? 0.9 : 0.55, big ? 0.8 : 1.15 + n * 0.08); if (u.isPlayer) S.shake = Math.max(S.shake, big ? 0.6 : 0.14 + h.d * 0.006); if (!nearCam(x, z, 90)) return; u.ch.cast = 1;
   if (kind === 'F') { const m = new G.Vector3(px, y + 1.2, pz); puff(el, m, new G.Vector3(sn, 0.1, cs), el === 'fire' ? 0.8 : 1.4); FX.cut(el, x, y + 1.15, z, u.face, h.r, h.arc + 30, n % 2 ? -1 : 1); if (h.d > 13) { FX.burst(el, px + sn, y + 1, pz + cs, el === 'water' ? 8 : 14, 6); } if (id === 'waterF') for (let i = 0; i < 34; i += 2) { const a = u.face + (i / 33 - 0.5) * 1.9 * (n ? -1 : 1), r = h.r * (0.35 + 0.62 * i / 33); SP.emit(i % 3 ? KIND.spray : KIND.drop, x + Math.sin(a) * r, y + 1.15 + Math.sin(i * 0.5) * 0.15, z + Math.cos(a) * r, Math.sin(a) * 3, fr(0, 1), Math.cos(a) * 3, 0x5f98b0, fr(0.25, 0.42), i % 3 ? 0.05 : 0.12, i % 3 ? 0.04 : 0.32, 7, 1); } if (id === 'earthF' && n) { decal(px + sn, pz + cs, 2.2, 0, 7); debris.throw(px + sn, gy + 0.2, pz + cs, 12, 5.5, 0.14); FX.ring(px + sn, pz + cs, 0.4, 4, c, 0.45, gy + 0.1); } return; }
-  if (kind === 'H') { FX.cut(el, x, y + 1.1, z, u.face, h.r, h.arc, 1, 0.45); FX.burst(el, px, y + 1.2, pz, 24, 8); FX.ring(px, pz, 0.4, 4.2, c, 0.45, gy + 0.1); return; }
+  if (kind === 'H') { FX.cut(el, x, y + 1.1, z, u.face, h.r, h.arc || 200, 1, 0.45); FX.burst(el, px, y + 1.2, pz, 24, 8); FX.ring(px, pz, 0.4, 4.2, c, 0.45, gy + 0.1); return; }
   FX.ring(x, z, 0.6, h.r * 1.15, c, 0.65, gy + 0.12); if (id !== 'airN') { FX.ring(x, z, 0.3, h.r * 0.7, 0xffffff, 0.4, gy + 0.16, 0.5); FX.burst(el, x, gy + 0.4, z, el === 'water' ? 22 : 60, 10); }
   if (id === 'fireN') { decal(x, z, 3.4, 1, 8); FX.pillar(x, z, c, 9, 0.6, 1.6, gy); for (let i = 0; i < 44; i++) { const a = i * 0.1428; SP.emit(KIND.flame, x + Math.cos(a), gy + 0.4, z + Math.sin(a), Math.cos(a) * 11, fr(0.5, 2), Math.sin(a) * 11, 0xffffff, fr(0.35, 0.7), 0.5, 1.3, -1, 2.4); } }
   else if (id === 'waterN') { for (let q = 0; q < 6; q++) { const a = q * 1.047 + u.face, gx = x + Math.sin(a) * h.r * 0.6, gz = z + Math.cos(a) * h.r * 0.6, g = Math.max(groundAt(gx, gz), WATER); splash(gx, g, gz, 0.5); for (let i = 0; i < 12; i++) SP.emit(i % 3 === 0 ? KIND.spray : KIND.drop, gx + fr(-0.3, 0.3), g + 0.1, gz + fr(-0.3, 0.3), fr(-1.2, 1.2), fr(5, 12), fr(-1.2, 1.2), 0x5f98b0, fr(0.6, 1), i % 3 ? 0.07 : 0.2, i % 3 ? 0.05 : 0.6, 12, 0.3); } }
@@ -636,11 +657,11 @@ function moveUnit(u, dt, wx, wz, speed, holdJump) {
   const r = Math.hypot(u.x, u.z); if (!inArena() && r > ISL * 1.02) { u.x *= ISL * 1.02 / r; u.z *= ISL * 1.02 / r; }
   vertical(u, dt, holdJump);
   // footsteps, wading and strokes
-  const v = Math.hypot(u.vx, u.vz), near = me && Math.hypot(u.x - me.x, u.z - me.z) < 30;
-  if (u.onGround && v > 0.8 && near) {
-    u.step += v * dt; const wade = !u.swim && dp > 0.12;
-    if (u.step > (u.swim ? 2.5 : v > 5 ? 2.35 : 1.35)) { u.step = 0; const vol = (u.isPlayer ? 0.34 : 0.42) * (u.crouch ? 0.35 : 1); snd(u.swim ? 'swim' : wade ? 'stepWater' : stepAt(u.x, u.z) > -99 || SITES.some((q) => Math.hypot(q.x - u.x, q.z - u.z) < q.r * 0.4) ? 'stepStone' : 'step', u.x, u.z, vol); if (wade || u.swim) FX.ring(u.x, u.z, 0.2, 1.8, 0x88a8b0, 1, WATER, 0.35); else if (v > 5 && !world.weather.wet) SP.emit(KIND.dust, u.x, u.y + 0.08, u.z, fr(-0.4, 0.4), 0.5, fr(-0.4, 0.4), 0x9c8a68, 0.7, 0.12, 0.5, 0, 1); }
-    if ((wade || u.swim) && fx() < 0.5) SP.emit(fx() < 0.5 ? KIND.drop : KIND.spray, u.x + fr(-0.5, 0.5) + Math.sin(u.face) * 0.7, WATER + 0.05, u.z + fr(-0.5, 0.5) + Math.cos(u.face) * 0.7, u.vx * 0.3 + fr(-0.7, 0.7), fr(0.8, 2), u.vz * 0.3 + fr(-0.7, 0.7), 0x8fa8ae, 0.45, 0.05, 0.2, 8, 0);
+  const v = Math.hypot(u.vx, u.vz), ear = me && ears(), away = me ? Math.hypot(u.x - ear.x, u.z - ear.z) : 99;
+  if (u.onGround && v > 0.8 && away < 46) {
+    const wade = !u.swim && dp > 0.12;
+    if (footstep(u, v, dt) && away < 30) { if (wade || u.swim) FX.ring(u.x, u.z, 0.2, 1.8, 0x88a8b0, 1, WATER, 0.35); else if (v > 5 && !world.weather.wet) SP.emit(KIND.dust, u.x, u.y + 0.08, u.z, fr(-0.4, 0.4), 0.5, fr(-0.4, 0.4), 0x9c8a68, 0.7, 0.12, 0.5, 0, 1); }
+    if ((wade || u.swim) && away < 30 && fx() < 0.5) SP.emit(fx() < 0.5 ? KIND.drop : KIND.spray, u.x + fr(-0.5, 0.5) + Math.sin(u.face) * 0.7, WATER + 0.05, u.z + fr(-0.5, 0.5) + Math.cos(u.face) * 0.7, u.vx * 0.3 + fr(-0.7, 0.7), fr(0.8, 2), u.vz * 0.3 + fr(-0.7, 0.7), 0x8fa8ae, 0.45, 0.05, 0.2, 8, 0);
   }
 }
 function tickUnit(u, dt) {
@@ -653,7 +674,7 @@ function tickUnit(u, dt) {
   if (u.idle > 0.45) u.energy = Math.min(100, u.energy + tune.energyRegen * (u.avatar > 0 ? 3 : 1) * dt);
   if (u.heal > 0) { u.heal -= dt; u.hp = Math.min(LV.hp(u), u.hp + 11 * dt); if (fx() < 0.3) SP.emit(KIND.drop, u.x + fr(-0.7, 0.7), u.y + fr(0, 1.6), u.z + fr(-0.7, 0.7), 0, 1.4, 0, 0x8fd8ec, 0.7, 0.05, 0.02, 0, 0); }
   if (u.burn > 0) { u.burn -= dt; if (fx() < 0.4) SP.emit(KIND.flame, u.x + fr(-0.25, 0.25), u.y + fr(0.4, 1.6), u.z + fr(-0.25, 0.25), u.vx * 0.5, 1.6, u.vz * 0.5, 0xffffff, 0.4, 0.22, 0.4, -1, 0); dot(u, 3.5 * dt, u.burnBy, 'fire'); }
-  if (u.avatar > 0) { if (u.avRun && !(u.isPlayer && P.creator && AD.forever)) u.avatar -= dt; for (let k = 0; k < 4; k++) { const a = S.t * 4 + k * 1.57, e = EL[k]; glowP.emit(u.x + Math.cos(a) * 1.1, u.y + 0.9 + Math.sin(S.t * 3 + k) * 0.5, u.z + Math.sin(a) * 1.1, 0, 0.5, 0, ELCOL[e], 0.55, 0.55, 0.05, 0, 0); } if (u.avatar <= 0) { u.avatar = 0; u.ch.setEl(u.el); EL.forEach((e) => FX.burst(e, u.x, u.y + 1, u.z, 20, 5)); if (u.isPlayer) toast('Avatar holati tugadi', '#fff'); } }
+  if (u.avatar > 0) { if (u.avRun && !(u.isPlayer && P.creator && AD.forever)) u.avatar -= dt; for (let k = 0; k < 4; k++) { const a = S.t * 2.8 + k * 1.57, r = 0.68 + Math.sin(S.t * 1.3 + k * 2) * 0.06; glowP.emit(u.x + Math.cos(a) * r, u.y + 1 + Math.sin(S.t * 1.7 + k * 1.57) * 0.45, u.z + Math.sin(a) * r, 0, 0.12, 0, AVCOL[k], 0.5, 0.1, 0.015, 0, 0); } if (u.avatar <= 0) { u.avatar = 0; u.ch.setEl(u.el); EL.forEach((e) => FX.burst(e, u.x, u.y + 1, u.z, 20, 5)); if (u.isPlayer) toast('Avatar holati tugadi', '#fff'); } }
 }
 function goAvatar(u) {
   if (u.avatar > 0 || !u.alive || u.sw > 0 || u.state !== 'ground') return;
@@ -678,8 +699,8 @@ function dropStep(u, dt, wx, wz, dive) {
 // ------------------------------------------------------------------ player -------------------------------
 const camDir = () => new G.Vector3(Math.sin(C.yaw) * Math.cos(C.pitch), Math.sin(C.pitch), Math.cos(C.yaw) * Math.cos(C.pitch));
 function aimPoint() {
-  const o = camera.position, d = camDir(); let t = 6;
-  for (; t < 130; t += 2) { const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t; if (y < H(x, z) || y < WATER || solidAt(x, y, z)) break; let hit = false; for (const u of targets) if (u !== me && u.alive && u.state === 'ground' && Math.hypot(u.x - x, u.z - z) < (u.isMon ? u.d.r + 0.5 : 1.1) && y > u.y - 0.2 && y < u.y + (u.isMon ? u.d.tall : 2)) { hit = true; break; } if (hit) break; }
+  const o = camera.position, d = camDir(); let t = 6; S.onFoe = false;
+  for (; t < 130; t += 2) { const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t; if (y < H(x, z) || y < WATER || solidAt(x, y, z)) break; let hit = false; for (const u of targets) if (u !== me && u.alive && u.state === 'ground' && Math.hypot(u.x - x, u.z - z) < (u.isMon ? u.d.r + 0.5 : 1.1) && y > u.y - 0.2 && y < u.y + (u.isMon ? u.d.tall : 2)) { hit = true; S.onFoe = u.isMon || !me.team || u.team !== me.team; break; } if (hit) break; }
   return new G.Vector3(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t);
 }
 function wish() {
@@ -946,7 +967,7 @@ function updateHud(dt) {
   document.querySelectorAll('.tkb').forEach((b, i) => { const c = me.tkCd[i]; b.firstChild.textContent = c > 0 ? Math.ceil(c) : TKEY[i]; b.classList.toggle('rdy', c <= 0); b.style.setProperty('--p', c > 0 ? (1 - c / TRICKS[me.el + TKEY[i]].cd) * 100 + '%' : '100%'); });
   const av = $('avbtn'); av.style.setProperty('--p', (me.avatar > 0 ? me.avatar / tune.avatarTime : avPct(me) / 100) * 100 + '%'); av.classList.toggle('rdy', me.avatar <= 0 && avPct(me) >= 100); av.classList.toggle('on', me.avatar > 0); $('avtxt').textContent = me.avatar > 0 ? Math.ceil(me.avatar) + 's' : avPct(me) >= 100 ? 'R' : `${score(me) - me.avFrom}/${me.avNeed - me.avFrom}`;
   $('hud').classList.toggle('lesson', S.mode === 'tut'); $('duelbar').style.display = still() && S.mode !== 'tut' ? 'block' : 'none'; if (still()) $('duelbar').textContent = S.mode === 'duel' ? duelScore() : fieldText(); $('alive').textContent = S.alive; $('kills').textContent = S.kills;
-  const spread = (S.ads ? 4 : 10) + Math.hypot(me.vx, me.vz) * 0.9 + (me.onGround ? 0 : 8) + (S.kick || 0) * 300; $('cross').style.setProperty('--g', spread.toFixed(1) + 'px'); $('cross').style.setProperty('--c', hex(ELCOL[me.el]));
+  const spread = (S.ads ? 4 : 10) + Math.hypot(me.vx, me.vz) * 0.9 + (me.onGround ? 0 : 8) + (S.kick || 0) * 300; { const c = $('cross'); c.style.setProperty('--g', (spread * 0.55 - 2).toFixed(1) + 'px'); c.classList.toggle('hit', S.hitT > 0); S.onT = (S.onT || 0) - dt; if (S.onT <= 0) { S.onT = 0.1; aimPoint(); c.classList.toggle('on', S.onFoe); } } $('cross').style.setProperty('--c', hex(ELCOL[me.el]));
   for (const c of [...$('feed').children]) if (S.t > +c.dataset.die) c.remove(); else if (S.t > c.dataset.die - 0.35) c.classList.add('bye');
   hudSlow -= dt; if (hudSlow <= 0) {
     hudSlow = 0.08; mapDraw($('minimap'), false); compass(); if (S.bigMap) mapDraw($('bigcv'), true);
@@ -1074,19 +1095,38 @@ function syncUnits(alpha, dt) {
   }
   for (const m of mons) { const r = m.b.root, x = lerp(m.ox, m.x, alpha), z = lerp(m.oz, m.z, alpha), dist = Math.hypot(camera.position.x - x, camera.position.z - z); r.visible = dist < 220 && (dist < 12 || view.sees(x, m.y + 1.5, z, 5)); if (!r.visible) continue; r.position.set(x, lerp(m.oy, m.y, alpha), z); r.rotation.y = angLerp(r.rotation.y, m.face, 1 - Math.exp(-12 * dt)); m.b.setLod(dist > 38); m.b.update(dt, { speed: Math.hypot(m.vx, m.vz), t: S.t + m.id * 3, atk: m.atk, move: m.move, dead: !m.alive }); }
 }
-let fps = 60, fpsT = 3, paceHold = 0; // paceHold: after a step down it does not go up again for a while, every change is a small stop
-/** keeps the picture smooth: lowers the drawing resolution on slow computers, raises it back when there is room */
-function pace(dt) { if (dt <= 0 || manual || CHEAP) return; fps += (1 / dt - fps) * 0.04; if (P.set.showFps) $('fps').textContent = Math.round(fps) + ' kadr/s'; if (P.set.quality !== 'auto') return; if ((fpsT -= dt) > 0) return; fpsT = 2; paceHold -= 2; const pr = renderer.getPixelRatio(), top = Math.min(window.devicePixelRatio || 1, 2); if (fps < 48 && pr > 0.6) { renderer.setPixelRatio(Math.max(0.6, pr * 0.86)); paceHold = 40; fps = 55; } else if (fps > 57 && pr < top && paceHold <= 0) { renderer.setPixelRatio(Math.min(top, pr * 1.1)); paceHold = 8; } }
+// The drawing buffer keeps one size for the whole session (making a new one stops the game for 0.1 s). To draw less, only its
+// lower left part is used and the canvas is stretched, which costs nothing.
+let fps = 60, fpsT = 2, paceHold = 0, RS = 1, slowT = 0;
+function drawSize(k) { k = clamp(k, 0.5, 1); if (Math.abs(k - RS) < 0.004 && canvas.style.transform) return; RS = k; canvas.style.transformOrigin = '0 100%'; canvas.style.transform = k > 0.995 ? 'none' : `scale(${1 / k})`; }
+function fitView() { const w = innerWidth * RS, h = innerHeight * RS; renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h); renderer.setScissorTest(RS < 0.995); }
+/** keeps the picture smooth: draws fewer dots when frames come late, more when there is room */
+function pace(dt) {
+  if (dt <= 0 || manual || CHEAP) return; fps += (1 / dt - fps) * 0.04; if (P.set.showFps) $('fps').textContent = Math.round(fps) + ' kadr/s'; if (P.set.quality !== 'auto') return;
+  slowT += dt > 0.021 ? 1 : 0; if ((fpsT -= dt) > 0) return; const late = slowT; slowT = 0; fpsT = 0.7; paceHold -= 0.7;
+  if (late > 5 && RS > 0.5) { drawSize(RS * (late > 16 ? 0.86 : 0.94)); paceHold = 14; try { localStorage.setItem('kometa-rs', RS.toFixed(3)); } catch { /* private window */ } }
+  else if (!late && paceHold <= 0 && RS < 1) { drawSize(RS * 1.03); paceHold = 3; }
+}
 /** builds every shader behind the loading screen, so that nothing has to be built in a fight */
 async function warm() {
   const g = new G.Group(), put = (o) => { if (o) g.add(o); }; FX.keep.forEach(put); for (const e of EL) { put(handFx(e)); put(shotMesh(e, 0.3)); put(comet(e)); } put(shotMesh('poison', 0.3)); put(crown()); put(ribbon()); put(tornado()); put(waveMesh()); put(stone(1, 1, 1)); put(cracks(0, 0, 1, () => 0)); put(scorch(0, 0, 1, () => 0)); for (const k in LOOTK) put(propMesh(k));
   for (const k of KM) for (const far of [false, true]) { const b = makeBeast(k); b.setLod(far); put(b.root); }
   for (const e of [...EL, 'avatar']) { const c = makeChar(e); c.update(0.1, { speed: 0, air: false, t: 0, dead: false }); put(c.root); }
-  g.traverse((o) => { o.frustumCulled = false; }); g.position.y = -400; scene.add(g); try { world.update(S.t, camera, 0.016, { x: 0, z: 0 }, false); /* the light of the sky is part of every shader */ await renderer.compileAsync(scene, camera); for (let i = 0; i < 2; i++) { g.traverse((o) => { o.receiveShadow = !i; }); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); } } catch (e) { console.warn(e); } scene.remove(g);
+  g.traverse((o) => { o.frustumCulled = false; }); g.position.y = -400; scene.add(g); try { world.update(S.t, camera, 0.016, { x: 0, z: 0 }, false); /* the light of the sky is part of every shader */ if (!post) await renderer.compileAsync(scene, camera); for (let i = 0; i < 2; i++) { g.traverse((o) => { o.receiveShadow = !i; }); renderer.shadowMap.needsUpdate = true; paint(); } } catch (e) { console.warn(e); } scene.remove(g);
+}
+/** High graphics only: flames, lightning and the sun shed light around them */
+let post = null;
+function glowOn(on) {
+  if (!on) { if (post) { post.c.dispose(); post.t.dispose(); post = null; } return; } if (post || CHEAP) return;
+  const t = new G.WebGLRenderTarget(4, 4, { type: G.HalfFloatType, samples: 4 }), c = new EffectComposer(renderer, t), bl = new UnrealBloomPass(new G.Vector2(4, 4), 0.32, 0.55, 0.92); c.addPass(new RenderPass(scene, camera)); c.addPass(bl); c.addPass(new OutputPass()); post = { c, t, bl, w: 0, h: 0 };
+}
+function paint() {
+  if (!post) { fitView(); return renderer.render(scene, camera); }
+  const w = innerWidth, h = innerHeight; if (post.w !== w || post.h !== h) { post.w = w; post.h = h; post.c.setPixelRatio(renderer.getPixelRatio()); post.c.setSize(w, h); } renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h); post.c.render();
 }
 function resize() {
   const w = innerWidth, h = innerHeight, pr = renderer.getPixelRatio(); if (canvas.width !== Math.floor(w * pr) || canvas.height !== Math.floor(h * pr)) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
-  const sc = canvas.height / (2 * Math.tan(camera.fov * Math.PI / 360)); glowP.mat.uniforms.scale.value = sc; solidP.mat.uniforms.scale.value = sc;
+  const sc = canvas.height * RS / (2 * Math.tan(camera.fov * Math.PI / 360)); glowP.mat.uniforms.scale.value = sc; solidP.mat.uniforms.scale.value = sc;
 }
 function render(alpha, dt) {
   if (!ready) return; resize(); S.frame = (S.frame || 0) + 1;
@@ -1104,7 +1144,7 @@ function render(alpha, dt) {
     zoneMesh.scale.set(Z.r, 1, Z.r); zoneMesh.position.set(Z.x, 100, Z.z); zoneMesh.material.uniforms.t.value = S.t; zoneMesh.visible = Z.r < (S.md.start || 1e4) * 0.97; nextRing.scale.set(Z.tr, 1, Z.tr); nextRing.position.set(Z.tx, 30, Z.tz); nextRing.visible = me.state !== 'drop';
     scene.fog.density = (me.state === 'drop' ? 0.0006 : 0.0016) * world.fogMul;
   }
-  const pic = S.scene === 'lobby' ? menuPicture(innerWidth, innerHeight) : null; if (!pic) return renderer.render(scene, camera);
+  const pic = S.scene === 'lobby' ? menuPicture(innerWidth, innerHeight) : null; if (!pic) return paint(); fitView();
   const hid = world.root.children.filter((c) => c.visible && !c.isLight), bg = scene.background; for (const c of hid) c.visible = false; scene.background = pic; renderer.render(scene, camera); scene.background = bg; for (const c of hid) c.visible = true; // the creator's own menu background
 }
 
@@ -1132,7 +1172,7 @@ function follow(u, dt) {
   if (u.state === 'drop') { if (fx() < 0.6) glowP.emit(u.x + fr(-1.2, 1.2), u.y + fr(0.5, 3), u.z + fr(-1.2, 1.2), fr(-2, 2), fr(4, 12), fr(-2, 2), ELCOL[u.el], fr(0.8, 1.4), fr(1.6, 2.8), 0.1, 0, 0.5); return; }
   u.onGround = !!(f & 1); u.gliding = !!(f & 2); u.crouch = !!(f & 4); u.swim = !!(f & 8); u.boost = f & 32 ? 0.2 : 0; u.aimT = f & 64 ? 0.6 : 0; u.jumps = u.onGround ? 0 : f & 256 ? 2 : 1; if (!was && u.onGround && nearCam(u.x, u.z, 40)) { snd('step', u.x, u.z, 0.6, 0.8); for (let k = 0; k < 6; k++) SP.emit(KIND.dust, u.x, u.y + 0.08, u.z, fr(-1.8, 1.8), 0.4, fr(-1.8, 1.8), 0xa3916f, 0.7, 0.14, 0.55, 0, 2.6); }
   u.sw = f & 128 ? Math.min(0.95, u.sw + dt / tune.switchTime) : 0; if (u.sw > 0 && fx() < 0.5) FX.spark(u.el, u.x + Math.cos(S.t * 12) * 0.8, u.y + 1 + u.sw, u.z + Math.sin(S.t * 12) * 0.8, 1, 0.5);
-  const v = Math.hypot(u.vx, u.vz); if (u.onGround && v > 0.8 && nearCam(u.x, u.z, 30)) { u.step += v * dt; if (u.step > (v > 5 ? 2.35 : 1.35)) { u.step = 0; snd(u.swim ? 'swim' : depthAt(u) > 0.12 ? 'stepWater' : 'step', u.x, u.z, u.crouch ? 0.15 : 0.42); } }
+  const v = Math.hypot(u.vx, u.vz); if (u.onGround && v > 0.8 && nearCam(u.x, u.z, 52)) footstep(u, v, dt);
 }
 const own = (u, from) => !!u && u.remote && (u.isMon || !u.human ? from === S.hostPid : u.pid === from);
 function heard(from, d) {
@@ -1144,7 +1184,7 @@ function heard(from, d) {
   else if (d.k === 'm') { if (own(u, from) && !u.isMon && EL.includes(d.s2) && MOVES[d.s2][d.n]) { const mv = u.ch.play(d.s2, false, d.n | 0); u.ch.cast = 1; if (mv.m.rock) liftRock(u, mv.m.hit); } }
   else if (d.k === 'a') { if (own(u, from)) ability(u, new G.Vector3(n0(d.x), n0(d.y), n0(d.z))); }
   else if (d.k === 'q') { if (own(u, from)) superPower(u, new G.Vector3(n0(d.x), n0(d.y), n0(d.z))); }
-  else if (d.k === 'x') { if (own(u, from) && !u.isMon && u.alive && [0, 1, 2].includes(d.n)) trick(u, d.n, n0(d.f)); }
+  else if (d.k === 'x') { if (own(u, from) && !u.isMon && u.alive && [0, 1, 2].includes(d.n)) trick(u, d.n, n0(d.f), d.v ? 1 : 0); }
   else if (d.k === 'j') { if (own(u, from)) { u.sw = 0; jump(u); } }
   else if (d.k === 'd') { const by = byId(d.by); if (u && !u.remote && own(by, from) && (d.el in ELCOL)) { rx++; damageUnit(u, clamp(n0(d.g), 0, 400), by, d.el, !!d.h, true); rx--; } }
   else if (d.k === 'e') { const by = byId(d.by); if (u && !u.remote && own(by, from)) { const o = {}; for (const k of ['burn', 'wet', 'slow', 'poison', 'kx', 'kz', 'up']) if (d[k]) o[k] = clamp(n0(d[k]), -40, 40); rx++; affect(u, by, o); rx--; } }
@@ -1222,7 +1262,7 @@ function matchTags(alpha) {
 function keepAlive() { try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),40)']))); w.onmessage = () => { if (!document.hidden || !S.net || !ready || manual) return; const now = performance.now(); let d = Math.min(0.5, (now - (last || now)) / 1000); last = now; while (d > 0) { step(STEP); d -= STEP; } }; } catch { /* then the match waits while the tab is hidden */ } }
 function applySet() {
   const q = P.set.quality; CONFIG.fov.value = P.set.fov; CONFIG.volume.value = P.set.vol; audio.setVolume(); audio.musicVol = P.set.music; net.voiceVol(); $('fps').style.display = P.set.showFps ? 'block' : 'none'; if (CHEAP) return; SP.q = q === 'low' ? 0.45 : q === 'mid' ? 0.75 : 1; if (world) { world.sun.castShadow = q !== 'low'; world.grass.thick = q === 'low' ? 0.35 : q === 'mid' ? 0.7 : 1; } NEAR.value = q === 'low' ? 42 : q === 'mid' ? 58 : 70;
-  if (q !== 'auto') renderer.setPixelRatio(q === 'low' ? 0.6 : q === 'mid' ? Math.min(devicePixelRatio, 0.85) : Math.min(devicePixelRatio, 2));
+  const top = renderer.getPixelRatio(); if (q !== 'auto') drawSize(q === 'low' ? 0.6 / top : q === 'mid' ? 0.85 / top : 1); else { let k = 1; try { k = +localStorage.getItem('kometa-rs') || 1; } catch { /* private window */ } drawSize(k); } glowOn(q === 'high');
 }
 
 // ------------------------------------------------------------------ step ---------------------------------

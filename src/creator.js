@@ -1,6 +1,6 @@
 // Elements: Battle - windows for creators and for the maps they made: the maps list, the creator's section, the powers in a match.
 import * as ui from './ui.js';
-import { A, find, listMaps, getMap, delMap, saveRules, enlist, isCreatorCode, CREATOR_NICK, moveAll, atOld } from './account.js';
+import { A, find, listMaps, getMap, delMap, saveRules, enlist, isCreatorCode, CREATOR_NICK } from './account.js';
 import { RULE, RULES, baseRule, cleanMap, drafts, dropDraft, freshMap } from './maps.js';
 import { P, save, cleanName } from './profile.js';
 import * as net from './net.js';
@@ -38,8 +38,6 @@ function creatorWin(b) {
   if (!P.creator) return b.append(el('h3', '', 'Bu bo‘lim yaratuvchi uchun')); b.append(el('h3', '', 'Siz yaratuvchi bo‘limidasiz'), el('p', 'hintp', 'Jangda B tugmasi yaratuvchi kuchlarini ochadi. Avatar uchun R ni istagan payt bosing. Darajangiz 99, to‘rttala unsur va hamma kuch ochiq.'));
   const w = el('div', 'acc'), box = el('div', 'maps'); w.append(el('h4', '', 'Workspace: xaritalarim'), newMap(), box, el('p', 'hintp', 'Boshqa o‘yinchilarning yomon xaritasini Workspace oynasidagi ✕ bilan o‘chira olasiz.')); b.append(w); myMaps(box, [], 'creator'); listMaps().then((r) => { if (r.maps) myMaps(box, r.maps, 'creator'); });
   const lk = el('div', 'acc'); lk.append(el('h4', '', 'Fon va so‘zlar'), el('p', 'hintp', 'O‘yin nomi, kirish oynasi, menyu foni va qahramonlar ismi.'), btn('O‘zgartirish', () => show('look'), 'gold')); b.append(lk);
-  const mv = el('div', 'acc'), st = el('p', 'hintp', atOld() ? 'Bu eski manzil. Ko‘chirish tugmasi yangi manzildagi shu bo‘limda.' : 'Eski manzildagi (game-my) hamma hisob, o‘yinlar tarixi, xarita va qoralamani shu yerga nusxalaydi. Eski manzilda hech narsa o‘chmaydi, qayta bosish ham zararsiz.'); mv.append(el('h4', '', 'Eski manzildan ko‘chirish'), st);
-  if (!atOld()) { const c = P.ccode ? null : field('', 24, 'Yaratuvchi kodi'), go = btn('Ko‘chirishni boshlash', async () => { go.disabled = true; const e = await moveAll(c ? c.value : '', (t) => { st.textContent = t; }); if (e) st.textContent = e; go.disabled = false; }, 'gold'); if (c) mv.append(c); mv.append(go); } b.append(mv);
   const g = el('div', 'acc'), s = el('div', 'sets'), v = {}; g.append(el('h4', '', 'O‘yin sozlamalari (hamma o‘yinchi uchun)'), s);
   for (const [k, n] of RULES) { const c = window.CONFIG[k], l = el('label'), i = el('input'), o = el('b'); v[k] = A.rules[k] ?? baseRule(k); i.type = 'range'; Object.assign(i, { min: c.min, max: c.max, step: c.step }); i.value = v[k]; const say = () => { o.textContent = +v[k].toFixed(2); o.style.color = v[k] === baseRule(k) ? '' : '#ffc83d'; }; i.addEventListener('input', () => { v[k] = +i.value; say(); }); say(); l.append(el('span', '', n), i, o); s.append(l); }
   const send = async (o, t) => { const r = await saveRules(o); note(r.err || t, [], 5); if (!r.err) show('creator'); }, row = el('div', 'row wrap'); row.append(btn('Hammaga qo‘llash', () => send(v, 'Saqlandi. Yangi janglar shu sozlamalar bilan boshlanadi'), 'gold'), btn('Asl holatga qaytarish', () => send({}, 'Asl sozlamalar qaytdi'))); g.append(row); b.append(g);

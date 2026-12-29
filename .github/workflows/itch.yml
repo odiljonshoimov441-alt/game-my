@@ -1,0 +1,24 @@
+# Har push'dan keyin "sayt" papkasidagi o'yinni itch.io'ga ham yuklaydi.
+# Kerak: GitHub > Settings > Secrets and variables > Actions > BUTLER_API_KEY (kalit itch.io > Settings > API keys sahifasidan)
+name: itch.io
+on:
+  push:
+    branches: [main]
+    paths: ['sayt/**', '.github/workflows/itch.yml']
+  workflow_dispatch:
+concurrency: itch
+permissions:
+  contents: read
+jobs:
+  itch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          if [ -z "$BUTLER_API_KEY" ]; then echo "::warning::BUTLER_API_KEY qo'yilmagan, itch.io yangilanmadi"; exit 0; fi
+          curl -fsSL -o butler.zip https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q butler.zip -d butler && chmod +x butler/butler
+          ./butler/butler push sayt shoimovvvv/uz-heroes-battle:html5 --userversion "$(date -u +%Y.%m.%d.%H%M)"

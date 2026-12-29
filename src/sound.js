@@ -28,8 +28,9 @@ const R = {
   body: () => noise(noise(sub(buf(0.32), 150, 58, 1.2, 17, 0, 1.8), { f0: 900, f1: 180, v: 1.1, k: 11, a: 0.001 }), { f0: 2600, f1: 1500, m: 1, q: 0.8, v: 0.25, k: 16, a: 0.001 }),
   head: () => noise(sub(grains(buf(0.42), 3, 0, 0.02, 320, 620, 0.9), 170, 60, 1.1, 15, 0, 2), { f0: 3600, f1: 500, v: 0.9, k: 12, a: 0.001 }),
   hurt: () => noise(voice(buf(0.38), 165, 112, 0.7, [[620, 5, 1], [1150, 6, 0.6], [2500, 7, 0.25]], 0.05, 0.25), { f0: 700, f1: 160, v: 1, k: 13, a: 0.001 }),
-  step: () => { const d = noise(sub(buf(0.2), 95, 60, 0.4, 32), { f0: 1500, f1: 500, m: 1, q: 0.6, v: 0.5, k: 9, a: 0.006 }); return crackle(d, 9, 0, 0.12, 0.35); },
-  stepStone: () => grains(noise(sub(buf(0.18), 140, 80, 0.5, 38), { f0: 2400, f1: 800, m: 1, q: 0.8, v: 0.5, k: 13, a: 0.001 }), 4, 0, 0.06, 500, 1600, 0.25),
+  // heel, then the sole rolling down 50 ms later, with a little grass
+  step: () => { const t = fr(0.045, 0.06), d = noise(sub(sub(buf(0.26), 118, 62, 0.42, 46, 0, 1.4), 92, 58, 0.18, 48, t), { f0: 1100, f1: 260, v: 1.5, k: 13, a: 0.002 }); return crackle(noise(d, { f0: 2300, f1: 1100, m: 1, q: 0.6, v: 0.75, k: 7, a: 0.014, t0: t, am: 0.8, amf: 70 }), 4, t, 0.16, 0.1); },
+  stepStone: () => { const t = fr(0.04, 0.055); return grains(noise(noise(sub(buf(0.22), 150, 84, 0.4, 48, 0, 1.5), { f0: 2400, f1: 520, v: 1.5, k: 16, a: 0.001 }), { f0: 3000, f1: 1500, m: 1, q: 0.8, v: 0.7, k: 11, a: 0.004, t0: t }), 3, t, 0.12, 600, 1500, 0.1); },
   stepWater: () => bubbles(noise(buf(0.42), { f0: 1500, f1: 600, m: 1, q: 0.6, v: 0.6, k: 6, a: 0.02, am: 0.7, amf: 60 }), 22, 0, 0.3, 450, 2400, 0.35),
   swim: () => bubbles(noise(buf(0.85), { f0: 500, f1: 1100, m: 1, q: 0.6, v: 0.7, k: 4, a: 0.12, am: 0.7, amf: 36 }), 34, 0.05, 0.7, 300, 1700, 0.3),
   shift: () => noise(noise(sub(buf(1.5), 60, 120, 0.4, 1.8), { f0: 260, f1: 3400, m: 1, q: 2.4, v: 0.8, k: 0.6, a: 0.7, am: 0.4, amf: 16 }), { f0: 180, f1: 700, v: 0.7, k: 1, a: 0.5, am: 0.6, amf: 11 }),
@@ -54,8 +55,12 @@ const R = {
 const VARS = { fire: 3, water: 3, earth: 3, air: 3, fireHit: 2, waterHit: 3, earthHit: 2, airHit: 2, body: 3, step: 5, stepStone: 4, stepWater: 4, swim: 3, golem: 2, wolf: 2, spider: 2, wyvern: 2, thunder: 2 }, raw = {};
 export function renderSounds() { for (const k in R) if (!raw[k]) raw[k] = Array.from({ length: VARS[k] || 1 }, () => norm(R[k](), 0.9)); }
 const SPAT = { slam: 'earthHit' };
+// how each kind of sound carries: [metres at which it is half as loud, metres past which it is silent]
+const STEP = [7, 46], HIT = [14, 190], CAST = [12, 140], BLOW = [8, 75], BEAST = [12, 120], CARRY = { step: STEP, stepStone: STEP, stepWater: STEP, swim: [6, 36], fireHit: HIT, waterHit: HIT, earthHit: HIT, airHit: HIT, fire: CAST, water: CAST, earth: CAST, air: CAST, body: BLOW, head: BLOW, bite: BLOW, hurt: BLOW, golem: BEAST, wolf: BEAST, spider: BEAST, wyvern: BEAST };
+/** loudness left after d metres: falls smoothly to exactly nothing at the edge */
+export const carry = (name, d, far) => { const [half, end] = CARRY[name] || [10, 150], e = far || end; return d >= e ? 0 : (1 - (d / e) ** 2) / (1 + (d / half) ** 1.25); };
 export const audio = {
-  ctx: null, master: null, muted: false, bufs: {}, loops: {}, musicT: 0, beat: 0,
+  ctx: null, master: null, muted: false, bufs: {}, loops: {}, musicT: 0, beat: 0, live: 0,
   start() {
     if (!this.ctx) {
       try {
@@ -73,12 +78,12 @@ export const audio = {
   },
   setVolume() { if (this.master) this.master.gain.value = this.muted ? 0 : tune.volume; },
   setMuted(m) { this.muted = m; this.setVolume(); },
-  /** o: vol, dist (m), pan -1..1, rate, delay, wet (echo) */
+  /** o: vol, dist (m), pan -1..1, back 0..1 (behind you), far (silent past, m), rate, delay, wet (echo) */
   play(name, o = {}) {
-    const v = this.bufs[SPAT[name] || name]; if (!this.ctx || !v) return; const ac = this.ctx, d = o.dist || 0, vol = (o.vol ?? 0.6) / (1 + (d / 9) ** 1.35); if (vol < 0.006) return;
+    const v = this.bufs[SPAT[name] || name]; if (!this.ctx || !v) return; const ac = this.ctx, d = o.dist || 0, id = SPAT[name] || name, vol = (o.vol ?? 0.6) * carry(id, d, o.far); if (vol < 0.0025 || (this.live > 30 && vol < 0.06)) return;
     const s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + (o.delay || 0) + d / 340; s.buffer = v[(fx() * v.length) | 0]; s.playbackRate.value = (o.rate || 1) * fr(0.94, 1.06); g.gain.value = vol; let n = s;
-    if (d > 6) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 15000 / (1 + d / 14); n.connect(f); n = f; } n.connect(g);
-    let out = g; if (o.pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-0.85, Math.min(0.85, o.pan)); g.connect(p); out = p; } out.connect(this.master); const w = ac.createGain(); w.gain.value = o.wet ?? 0.25 + Math.min(0.5, d / 80); g.connect(w); w.connect(this.rev); s.start(t);
+    if (d > 6) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 15000 / (1 + d / 14) * (1 - 0.45 * (o.back || 0)); n.connect(f); n = f; } n.connect(g);
+    let out = g; if (o.pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-0.85, Math.min(0.85, o.pan)); g.connect(p); out = p; } out.connect(this.master); const w = ac.createGain(); w.gain.value = o.wet ?? 0.25 + Math.min(0.5, d / 80); g.connect(w); w.connect(this.rev); this.live++; s.onended = () => { this.live--; }; s.start(t);
   },
   sfx(name) { const M = { slam: ['earthHit', 0.75], win: ['level', 0.7], lose: ['roar', 0.35], ui: ['ui', 0.4], fire: ['fire', 0.6], water: ['water', 0.6], earth: ['earth', 0.6], air: ['air', 0.6], hurt: ['hurt', 0.55], roar: ['roar', 0.8] }[name] || [name, 0.6]; this.play(M[0], { vol: M[1] }); },
   ambience(a) { if (!this.ctx) return; const n = this.ctx.currentTime; for (const k in this.loops) this.loops[k].gain.setTargetAtTime(a[k] || 0, n, 0.4); },

@@ -1,6 +1,6 @@
 {
   // Cloudflare: o'yin sayti (sayt papkasi) va o'yin serveri (server/worker.js) birga joylanadi
-  // Diqqat: o'yinchilar bazasi shu loyiha ichida turadi. "name", "class_name" va "migrations" ni o'zgartirmang, Cloudflare'da uzzheroesbattle loyihasini ham, eski game-my loyihasini ham o'chirmang: baza yo'qoladi.
+  // Diqqat: o'yinchilar bazasi shu loyiha ichida turadi. "name", "class_name" va "migrations" ni o'zgartirmang, Cloudflare'da uzzheroesbattle loyihasini o'chirmang: baza yo'qoladi.
   // Oddiy push bazaga tegmaydi.
   "name": "uzzheroesbattle",
   "main": "server/worker.js",

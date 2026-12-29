@@ -14,14 +14,14 @@ function makeSkin(id, variant) {
   model.traverse((o) => {
     if (!o.isMesh) return; o.castShadow = !CHEAP; o.receiveShadow = !CHEAP; o.frustumCulled = false;
     if (o.geometry.attributes._pbr) { paint = paint || paintMat(100); o.material = paint; lods[/lod1/.test(o.name) ? 1 : 0].push(o); if (!mats.includes(paint)) mats.push(paint); }
-    else { o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone(); (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (/visor/i.test(m.name + o.name)) { m.emissive.set(ELCOL.earth); m.emissiveIntensity = 2.2; } else if (id === 'earth' && own) m.color.set(0xffffff).lerp(new G.Color(ELCOL.earth), 0.22); mats.push(m); }); }
+    else { o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone(); (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (/visor/i.test(m.name + o.name)) { m.emissive.set(ELCOL.earth); m.emissiveIntensity = 2.2; } else if (id === 'earth' && own) m.color.set(0xffffff).lerp(new G.Color(ELCOL.earth), 0.22); mats.push(m); }); if (/_lod\d$/.test(o.name)) lods[/lod1$/.test(o.name) ? 1 : 0].push(o); }
   });
   if (paint && variant) paint.userData.u.uTint.value.setHSL((variant * 0.137) % 1, 0.22, 0.82 + (variant % 3) * 0.06).multiplyScalar(1.1);
   const mixer = new G.AnimationMixer(model), acts = {}; for (const k in src.clips) if (src.clips[k]) acts[k] = mixer.clipAction(src.clips[k]);
   for (const n of ['idle', 'walk', 'run']) if (acts[n]) { acts[n].play(); acts[n].setEffectiveWeight(n === 'idle' ? 1 : 0); }
   const bone = (n) => model.getObjectByName('mixamorig' + n) || model.getObjectByName('mixamorig:' + n), B = {};
   for (const [k, n] of Object.entries({ rHand: 'RightHand', lHand: 'LeftHand', rArm: 'RightArm', lArm: 'LeftArm', rFore: 'RightForeArm', lFore: 'LeftForeArm', spine: 'Spine1', waist: 'Spine', head: 'Head', rUp: 'RightUpLeg', lUp: 'LeftUpLeg', rLeg: 'RightLeg', lLeg: 'LeftLeg', rFoot: 'RightFoot', lFoot: 'LeftFoot', hips: 'Hips' })) B[k] = bone(n);
-  const fin = []; for (const s of ['Left', 'Right']) for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let i = 1; i < 4; i++) { const b = bone(s + 'Hand' + f + i); if (b) fin.push(b); }
+  const fin = []; for (const s of ['Left', 'Right']) for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (let i = 1; i < 4; i++) { const b = bone(s + 'Hand' + f + i); if (b) { b.fist = b.userData.fist ? new G.Quaternion().fromArray(b.userData.fist) : FIST; fin.push(b); } }
   return { id, model, mats, lods, mixer, acts, B, fin };
 }
 /* Fighting moves. A pose is: right arm, right forearm, left arm, left forearm (directions, +z = forward, +x = left),
@@ -149,7 +149,7 @@ export function makeChar(el, variant = 0) {
         if (X.tw && B.spine) turnY(ch, B.spine, X.tw * eW); arm(X.r, B.rArm, B.rFore); arm(X.l, B.lArm, B.lFore); if (X.h && B.head) aimBone(ch, B.head, ...X.h, eW); SPACE = null;
       } else if (ch.crW > 0.05) for (const s of [1, -1]) { aimBone(ch, s > 0 ? B.lArm : B.rArm, s * 0.35, -0.75, 0.5, ch.crW * 0.8); aimBone(ch, s > 0 ? B.lFore : B.rFore, -s * 0.15, 0.1, 1, ch.crW * 0.8); }
     }
-    if (!st.lite && !st.dead && ch.cur.fin.length) { const want = E && E.tk ? (DEF(E.n).fist ? 1 : 0) : W > 0.3 ? (st.el === 'fire' || st.el === 'earth' ? 1 : 0) : ch.w[2] * (st.el === 'fire' || st.el === 'earth' ? 0.9 : 0.25); ch.fist += (want - ch.fist) * ez(16); if (ch.fist > 0.03) for (const b of ch.cur.fin) b.quaternion.slerp(FIST, ch.fist * 0.96); }
+    if (!st.lite && !st.dead && ch.cur.fin.length) { const want = E && E.tk ? (DEF(E.n).fist ? 1 : 0) : W > 0.3 ? (st.el === 'fire' || st.el === 'earth' ? 1 : 0) : ch.w[2] * (st.el === 'fire' || st.el === 'earth' ? 0.9 : 0.25); ch.fist += (want - ch.fist) * ez(16); if (ch.fist > 0.03) for (const b of ch.cur.fin) b.quaternion.slerp(b.fist, ch.fist * 0.96); }
     if (!st.lite) { root.updateMatrixWorld(true); [B.rHand, B.lHand].forEach((b, i) => { if (!b) return; b.getWorldPosition(ch.v); root.worldToLocal(ch.v); hands[i].position.copy(ch.v); }); }
   };
   return ch;
@@ -161,7 +161,7 @@ let SPACE = null; const _sp = new G.Quaternion(), _eu = new G.Euler();
 // Point a bone so that its limb (toward its first child) heads along a direction given in the character's space.
 const _a = new G.Vector3(), _b = new G.Vector3(), _d = new G.Vector3(), _q = new G.Quaternion(), _pq = new G.Quaternion(), _rq = new G.Quaternion();
 export function aimBone(ch, bone, x, y, z, amt) {
-  const child = bone && bone.children.find((c) => c.isBone); if (!child) return;
+  const child = bone && bone.children.find((c) => c.isBone && !/Eye|Jaw/.test(c.name)); if (!child) return;
   bone.updateWorldMatrix(true, false); child.updateWorldMatrix(false, false); _a.setFromMatrixPosition(bone.matrixWorld); _b.setFromMatrixPosition(child.matrixWorld).sub(_a).normalize();
   ch.root.getWorldQuaternion(_rq); _d.set(x, y, z).normalize(); if (SPACE) _d.applyQuaternion(SPACE); _d.applyQuaternion(_rq);
   _q.setFromUnitVectors(_b, _d); // world-space turn
@@ -191,6 +191,7 @@ function stride(ch, w, fight, run) {
   if (Math.abs(ch.mvA) > 0.02 && B.hips && B.waist) { turnY(ch, B.hips, ch.mvA * w); turnY(ch, B.waist, -ch.mvA * w * 0.5); turnY(ch, B.spine, -ch.mvA * w * 0.5); }
   B.lFoot.updateWorldMatrix(true, false); B.rFoot.updateWorldMatrix(true, false); _f.setFromMatrixPosition(B.lFoot.matrixWorld); _g.setFromMatrixPosition(B.rFoot.matrixWorld); _f.sub(_g).applyQuaternion(ch.root.getWorldQuaternion(_rq).invert());
   const k = Math.max(-1, Math.min(1, (_f.x * Math.sin(ch.mvA) + _f.z * Math.cos(ch.mvA)) / lerp(0.55, 0.8, run))); // 1: left foot ahead, so the right arm is ahead
+  const dk = k - (ch.kp ?? k); ch.kp = k; ch.kt = performance.now(); if (Math.abs(dk) > 0.004) { const s = Math.sign(dk); if (ch.ks && s !== ch.ks && Math.abs(k) > 0.25) ch.foot = (ch.foot || 0) + 1; ch.ks = s; } // the feet turn back at the moment one lands
   if (B.spine) turnY(ch, B.spine, k * g.twist * lerp(0.5, 1, run) * w * (1 - fight * 0.7)); if (fight > 0.6) return; const a = w * (1 - fight) * lerp(0.45, 0.8, run), tr = g.trail * ch.spr;
   for (const s of [1, -1]) {
     const f = -s * k * g.swing, up = Math.max(0, f), bk = Math.max(0, -f), out = lerp(0.16, g.out, run), bend = g.bend * run;

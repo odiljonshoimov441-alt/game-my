@@ -19,12 +19,31 @@ export async function loadModels(ids = [...PEOPLE, ...BEASTS, ...PROPS]) {
   for (const id of PEOPLE) { const m = lib[id]; if (!m) continue; for (const k of ['idle', 'walk', 'run']) if (!m.clips[k]) m.clips[k] = m.external ? retarget(lib.earth.clips[k], m.scene) : lib.earth.clips[k]; }
   for (const id in lib) if (lib[id].external) normalise(lib[id]);
 }
-// The soldier's file stands on a rotated root; a Mixamo file does not. Only the hips track has to be converted.
+// Moves the soldier's clips onto another Mixamo body. Bones may rest at other angles there, so each bone copies how far the
+// soldier's bone has turned from its rest pose, not the raw numbers. Limbs are first laid along the soldier's.
+const TURN = new G.Quaternion().setFromRotationMatrix(new G.Matrix4().set(-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1)), UNTURN = TURN.clone().invert();
+function rest(scene) {
+  let sk = null; scene.traverse((o) => { if (o.isSkinnedMesh && !sk) sk = o.skeleton; }); const R = {}, m = new G.Matrix4(), one = new G.Vector3();
+  sk.bones.forEach((b, i) => { const q = new G.Quaternion(), p = new G.Vector3(); m.copy(sk.boneInverses[i]).invert().decompose(p, q, one); R[b.name] = { b, q, p }; }); return R;
+}
 function retarget(clip, scene) {
-  const hips = scene.getObjectByName('mixamorigHips'); if (!clip || !hips) return clip;
-  const fix = new G.Quaternion().setFromAxisAngle(new G.Vector3(0, 1, 0), Math.PI).multiply(new G.Quaternion().setFromAxisAngle(new G.Vector3(1, 0, 0), -Math.PI / 2)), k = hips.position.y / 106.13, q = new G.Quaternion(), v = new G.Vector3();
-  const tracks = clip.tracks.filter((t) => !/scale$/.test(t.name) && (/quaternion$/.test(t.name) || /Hips\.position$/.test(t.name)) && scene.getObjectByName(t.name.split('.')[0])).map((t) => { t = t.clone(); if (/Hips\.quat/.test(t.name)) for (let i = 0; i < t.values.length; i += 4) q.fromArray(t.values, i).premultiply(fix).toArray(t.values, i); if (/Hips\.pos/.test(t.name)) for (let i = 0; i < t.values.length; i += 3) v.fromArray(t.values, i).applyQuaternion(fix).multiplyScalar(k).toArray(t.values, i); return t; });
-  return new G.AnimationClip(clip.name, clip.duration, tracks);
+  if (!clip || !scene.getObjectByName('mixamorigHips')) return clip;
+  const S = rest(lib.earth.scene), D = rest(scene), top = scene.getObjectByName('mixamorigHeadTop_End'); if (top && D.mixamorigHead) top.position.set(0, top.position.length(), 0).applyQuaternion(D.mixamorigHead.q.clone().invert()); // the head is aimed by this point: keep it straight above
+  const names = [], walk = (o) => { if (o.isBone && D[o.name]) names.push(o.name); o.children.forEach(walk); }; walk(scene);
+  for (const n of names) { const m = n.match(/(Left|Right)Hand(Index|Middle|Ring|Pinky)[123]$/), up = m && D[D[n].b.parent.name]; if (up) D[n].b.userData.fist = up.q.clone().invert().multiply(D[n].q).multiply(new G.Quaternion().setFromAxisAngle(new G.Vector3(0, 0, m[1] === 'Left' ? -1 : 1).applyQuaternion(D[n].q.clone().invert()), 1.4)).toArray(); } // how a finger closes on this body
+  const lay = {}, dir = (R, n) => { const c = R[n].b.children.find((k) => k.isBone && R[k.name]); return c && R[c.name].p.clone().sub(R[n].p).normalize(); };
+  for (const n of names) { lay[n] = new G.Quaternion(); if (S[n] && /Arm$|UpLeg$|Leg$/.test(n)) { const a = dir(D, n), b = dir(S, n); if (a && b) lay[n].setFromUnitVectors(a, b.applyQuaternion(TURN)); } }
+  const tr = {}; clip.tracks.forEach((t) => { const [n, k] = t.name.split('.'); if (k === 'quaternion') tr[n] = t.createInterpolant(); else if (k === 'position' && /Hips$/.test(n)) tr.pos = t.createInterpolant(); });
+  const N = Math.max(2, Math.round(clip.duration * 30) + 1), times = new Float32Array(N), out = {}; names.forEach((n) => { out[n] = new Float32Array(N * 4); }); const pos = new Float32Array(N * 3), k = D.mixamorigHips.p.y / S.mixamorigHips.p.z, v = new G.Vector3();
+  for (let i = 0; i < N; i++) {
+    const t = times[i] = clip.duration * i / (N - 1), W = {}, src = (n) => { if (W[n]) return W[n]; const b = S[n].b, up = S[b.parent.name] ? src(b.parent.name) : null, q = tr[n] ? new G.Quaternion().fromArray(tr[n].evaluate(t)) : b.quaternion.clone(); return (W[n] = up ? q.premultiply(up) : q); }, w = {};
+    for (const n of names) {
+      const par = D[n].b.parent.name, up = w[par], q = S[n] ? TURN.clone().multiply(src(n)).multiply(S[n].q.clone().invert()).multiply(UNTURN).multiply(lay[n]).multiply(D[n].q) : up ? up.clone().multiply(D[par].q.clone().invert()).multiply(D[n].q) : D[n].q.clone();
+      w[n] = q; (up ? up.clone().invert().multiply(q) : q).toArray(out[n], i * 4);
+    }
+    if (tr.pos) v.fromArray(tr.pos.evaluate(t)).applyQuaternion(TURN).multiplyScalar(k).toArray(pos, i * 3);
+  }
+  const tracks = names.map((n) => new G.QuaternionKeyframeTrack(n + '.quaternion', times, out[n])); if (tr.pos) tracks.push(new G.VectorKeyframeTrack('mixamorigHips.position', times, pos)); return new G.AnimationClip(clip.name, clip.duration, tracks);
 }
 const HEIGHT = { golem: 3.1, wolf: 1.35, spider: 1.3, wyvern: 2.2 };
 function normalise(m) {

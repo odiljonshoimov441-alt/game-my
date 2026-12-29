@@ -32,12 +32,10 @@ html,body{height:100%;overflow:hidden;background:#0d1520;color:#fff;font-family:
 #kcard.show{animation:kcard 1.9s ease-out}@keyframes kcard{0%{opacity:0;transform:translateX(-50%) scale(1.7)}12%{opacity:1;transform:translateX(-50%) scale(.94)}20%{transform:translateX(-50%) scale(1)}78%{opacity:1;transform:translateX(-50%)}100%{opacity:0;transform:translateX(-50%) translateY(-14px)}}
 @media (prefers-reduced-motion:reduce){.kf,.kf::after,.kw{animation:none}}
 .qbar{height:8px;border-radius:5px;background:#ffffff1f;overflow:hidden}.qbar i{display:block;height:100%;width:0;background:var(--gold);transition:width .5s linear}
-#cross{position:absolute;left:50%;top:50%;--g:10px;--c:#fff}
-#cross i{position:absolute;background:#fff;box-shadow:0 0 3px #000}
-#cross i:nth-child(1){width:2px;height:9px;left:-1px;top:calc(-1 * var(--g) - 9px)}#cross i:nth-child(2){width:2px;height:9px;left:-1px;top:var(--g)}
-#cross i:nth-child(3){height:2px;width:9px;top:-1px;left:calc(-1 * var(--g) - 9px)}#cross i:nth-child(4){height:2px;width:9px;top:-1px;left:var(--g)}
-#cross b{position:absolute;left:-2px;top:-2px;width:4px;height:4px;border-radius:50%;background:var(--c)}
-#hitx{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px;opacity:0;background:linear-gradient(45deg,transparent 45%,#fff 45% 55%,transparent 55%),linear-gradient(-45deg,transparent 45%,#fff 45% 55%,transparent 55%);-webkit-mask:radial-gradient(circle,transparent 5px,#000 6px);mask:radial-gradient(circle,transparent 5px,#000 6px)}
+#cross{position:absolute;left:50%;top:50%;--g:10px;--c:#fff;--w:#fff}#cross svg{position:absolute;left:-60px;top:-60px;width:120px;height:120px;overflow:visible;fill:none;stroke-linecap:round}
+#cross .ha{stroke:rgba(4,9,16,.6);stroke-width:2.6}#cross .li{stroke:var(--w);stroke-width:1.15;transition:stroke .08s}#cross .el{stroke:var(--c);stroke-width:1.15}
+#cross .pt{transform:translateY(calc(-1 * var(--g)));transition:transform .07s ease-out}#cross .spin{transition:transform .16s cubic-bezier(.2,1.6,.4,1)}#cross.on{--w:#ff5a4a}#cross.hit .spin{transform:rotate(45deg)}#cross.hit{--w:#ffd24a}#cross .gem{fill:var(--c);stroke:rgba(4,9,16,.75);stroke-width:.7}
+#hitx{display:none}
 #dir{position:absolute;left:50%;top:50%;width:210px;height:210px;opacity:0;transition:opacity .2s}
 #dir::after{content:"";position:absolute;left:75px;top:0;width:60px;height:14px;background:linear-gradient(#ff3b30,transparent);border-radius:50% 50% 0 0}
 #bottom{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;gap:5px;width:min(400px,42vw)}
@@ -209,7 +207,7 @@ input,select{font:600 15px "Segoe UI",system-ui,sans-serif;color:#fff;background
   <canvas id="compass" width="420" height="42"></canvas>
   <div id="counts"><div class="cnt glass"><span id="alive">20</span><small>tirik</small></div><div class="cnt glass"><span id="kills">0</span><small>urdi</small></div></div>
   <div id="feed"></div><div id="kcard"></div><div id="mates"></div><div id="duelbar" class="glass"></div><div id="vict"><b>G‘ALABA</b><span id="victs"></span></div><div id="liftbox"><span></span><div class="tbar"><i></i></div></div><div id="spec"><small>TOMOSHA QILYAPSIZ</small><b id="specn"></b><span id="speci"></span><small id="spech"></small></div><div id="tut"><small id="tutn"></small><b id="tuth"></b><i id="tutc"></i><p id="tutd"></p><small id="tuts"></small><div class="tbar"><i id="tutp"></i></div><button id="tutx">O‘tkazib yuborish</button></div>
-  <div id="cross"><i></i><i></i><i></i><i></i><b></b></div><div id="hitx"></div><div id="dir"></div>
+  <div id="cross"><svg viewBox="-60 -60 120 120"><g class="spin"><g transform="rotate(0)"><g class="pt"><path class="ha" d="M-4.6 -4.6A6.5 6.5 0 0 1 4.6 -4.6M0 -6.5V-11"/><path class="li" d="M-4.6 -4.6A6.5 6.5 0 0 1 4.6 -4.6"/><path class="el" d="M0 -6.5V-11"/></g></g><g transform="rotate(90)"><g class="pt"><path class="ha" d="M-4.6 -4.6A6.5 6.5 0 0 1 4.6 -4.6M0 -6.5V-11"/><path class="li" d="M-4.6 -4.6A6.5 6.5 0 0 1 4.6 -4.6"/><path class="el" d="M0 -6.5V-11"/></g></g><g transform="rotate(180)"><g class="pt"><path class="ha" d="M-4.6 -4.6A6.5 6.5 0 0 1 4.6 -4.6M0 -6.5V-11"/><path class="li" d="M-4.6 -4.6A6.5 6.5 0 0 1 4.6 -4.6"/><path class="el" d="M0 -6.5V-11"/></g></g><g transform="rotate(270)"><g class="pt"><path class="ha" d="M-4.6 -4.6A6.5 6.5 0 0 1 4.6 -4.6M0 -6.5V-11"/><path class="li" d="M-4.6 -4.6A6.5 6.5 0 0 1 4.6 -4.6"/><path class="el" d="M0 -6.5V-11"/></g></g></g><path class="gem" d="M0 -2.1L2.1 0L0 2.1L-2.1 0Z"/></svg></div><div id="hitx"></div><div id="dir"></div>
   <div id="dropinfo" class="glass"><div id="alt">0 m</div><div>WASD — yo‘nalish · Shift — tez sho‘ng‘ish</div></div>
   <div id="bottom"><div class="bar" id="arwrap"><i id="arfill"></i></div><div class="bar" id="hpwrap"><i id="hpfill"></i><span id="hpnum"></span></div></div>
   <div id="left">
