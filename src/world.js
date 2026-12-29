@@ -42,7 +42,8 @@ const SMALL_W = {
     { id: 'stone', name: 'Toshloq', x: -60, z: -290, r: 48, n: 7 },
   ], lakes: [{ x: 170, z: -170, r: 90, depth: 34 }, { x: -210, z: -140, r: 95, depth: 36 }, { x: -140, z: 260, r: 70, depth: 28 }, { x: 540, z: -180, r: 66, depth: 28 }, { x: 60, z: 470, r: 52, depth: 22 }],
 };
-const WORK_W = { isl: 300, sites: [], lakes: [] }; let hills = [];
+const WORK_W = { isl: 300, sites: [], lakes: [] }; let hills = [], PLAZA = 0; // PLAZA: half side of the park's stone square, 0 on every other map
+const paved = (x, z, m = 0) => PLAZA > 0 && Math.abs(x) < PLAZA + m && Math.abs(z) < PLAZA + m, way = (x, z) => PLAZA > 0 && ((Math.abs(x) < 4.5 && Math.abs(z) < PLAZA + 11.5) || (Math.abs(z) < 4.5 && Math.abs(x) < PLAZA + 11.5));
 export const SITES = [], LAKES = [];
 
 function H0(x, z) {
@@ -85,7 +86,7 @@ function H2(x, z) {
   return h;
 }
 /** solid floors that are not terrain: the temple's round steps */
-export function stepAt(x, z) { if (WORK) return -1e9; if (!BIG && x > 380 && z < -380) return Math.hypot(x - ARENA.x, z - ARENA.z) < ARENA.r + 1.5 ? ARENA.h + 0.3 : -1e9; const T = SITES[0], d = Math.hypot(x - T.x, z - T.z); return d < 4.9 ? T.h + 2.1 : d < 7.6 ? T.h + 1.4 : d < 10.1 ? T.h + 0.7 : -1e9; }
+export function stepAt(x, z) { if (WORK) return paved(x, z) ? H(x, z) : -1e9; if (!BIG && x > 380 && z < -380) return Math.hypot(x - ARENA.x, z - ARENA.z) < ARENA.r + 1.5 ? ARENA.h + 0.3 : -1e9; const T = SITES[0], d = Math.hypot(x - T.x, z - T.z); return d < 4.9 ? T.h + 2.1 : d < 7.6 ? T.h + 1.4 : d < 10.1 ? T.h + 0.7 : -1e9; }
 export const WATER = -0.05;
 const slopeAt = (x, z) => Math.hypot(H(x + 2, z) - H(x - 2, z), H(x, z + 2) - H(x, z - 2)) / 4;
 const siteDist = (x, z) => { let m = 1e9; for (const s of SITES) m = Math.min(m, Math.hypot(x - s.x, z - s.z) / s.r); return m; };
@@ -100,6 +101,7 @@ function addCollider(c) {
 }
 const circ = (x, z, r, top) => addCollider({ t: 0, x, z, r, top, x0: x - r, x1: x + r, z0: z - r, z1: z + r });
 const aabb = (x0, x1, z0, z1, top) => addCollider({ t: 1, x0, x1, z0, z1, top });
+export const solidBox = aabb;
 export const dyn = []; // temporary circles: earth walls { x, z, r, top, until }
 const near = [];
 function collect(x, z) { near.length = 0; const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL); for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) { const a = grid.get(key(i, j)); if (a) for (const c of a) if (!near.includes(c)) near.push(c); } return near; }
@@ -141,9 +143,9 @@ export function openWorld(kind, scene, renderer) {
 }
 export const hasWorld = (kind) => !!made[kind];
 /** puts a creator's map on the workspace island */
-export function loadMap(m) { const w = made.work; hills = m.hills; w.world.reshape(); w.world.fill(m.objs); w.loot = lootPts.slice(); w.map = drawMap(m); return w; }
+export function loadMap(m) { const w = made.work; hills = m.hills; PLAZA = m.plaza || 0; w.world.reshape(); w.world.fill(m.objs); w.loot = lootPts.slice(); w.map = drawMap(m); return w; }
 /** after a brush stroke: only the touched square is built again */
-export function reshapeMap(m, x, z, r) { hills = m.hills; made.work.world.reshape(x, z, r); }
+export function reshapeMap(m, x, z, r) { hills = m.hills; PLAZA = 0; made.work.world.reshape(x, z, r); }
 export function fillMap(m) { made.work.world.fill(m.objs); }
 export function drawMap(m) {
   const c = renderMapImage(CHEAP ? 128 : 256), g = c.getContext('2d'), k = c.width / (ISL * 2.2), C = { house: ['#b8573f', 8], villa: ['#b8573f', 12], store: ['#7b7f86', 18], tower: ['#8d877b', 7], wall: ['#8d877b', 8], cliff: ['#9a9184', 7], rock: ['#9a9184', 4], oak: ['#35561f', 5], birch: ['#35561f', 5], pine: ['#274a24', 5] };
@@ -174,7 +176,7 @@ function buildWorld(scene, renderer) {
     if (y < -0.1) tmp.copy(seabed).lerp(bed2, clamp(-y / 10, 0, 1));
     else if (y < 1.6) tmp.copy(sand).lerp(g1, sm(1.0, 1.7, y) * 0.0);
     else { tmp.copy(g1).lerp(g2, vn(x * 0.05, z * 0.05)); tmp.lerp(dry, sm(0.55, 0.8, vn(x * 0.021 + 40, z * 0.021)) * 0.7); tmp.lerp(sand, 1 - sm(1.6, 3.2, y)); }
-    const rk = Math.max(!BIG && !WORK && Math.hypot(x - ARENA.x, z - ARENA.z) < 46 ? 1 : 0, sm(38, 52, y) * 0.85, sm(0.1, 0.26, slope)), sd = siteDist(x, z), pt = sm(0.56, 0.72, vn(x * 0.09 + 11, z * 0.09)) * 0.75, di = clamp(Math.max(sd < 0.95 ? (1 - sm(0.5, 0.95, sd)) * (0.55 + vn(x * 0.13, z * 0.13)) : 0, y > 3 ? pt : 0), 0, 1), sa = 1 - sm(1.3, 3, y + (vn(x * 0.2, z * 0.2) - 0.5) * 1.6);
+    const rk = Math.max(!BIG && !WORK && Math.hypot(x - ARENA.x, z - ARENA.z) < 46 ? 1 : 0, sm(38, 52, y) * 0.85, sm(0.1, 0.26, slope)), sd = siteDist(x, z), pt = sm(0.56, 0.72, vn(x * 0.09 + 11, z * 0.09)) * 0.75, di = clamp(Math.max(sd < 0.95 ? (1 - sm(0.5, 0.95, sd)) * (0.55 + vn(x * 0.13, z * 0.13)) : 0, y > 3 ? pt : 0), 0, 1), sa = 1 - sm(1.3, 3, y + (vn(x * 0.2, z * 0.2) - 0.5) * 1.6); if (WORK && (paved(x, z, 2) || way(x, z))) { tmp.copy(dirt); wts.set([0, 1, 0, 0], i * 4); tmp.toArray(col, i * 3); return; }
     tmp.lerp(dirt, di * 0.8); tmp.lerp(rock, rk); { const g = (1 - sa) * (1 - di) * (1 - rk); wts.set([g, (1 - sa) * di * (1 - rk), rk, sa * (1 - rk)], i * 4); } hgt[i] = y;
     const j = 0.88 + 0.24 * vn(x * 0.35, z * 0.35); col[i * 3] = tmp.r * j; col[i * 3 + 1] = tmp.g * j; col[i * 3 + 2] = tmp.b * j;
   };
@@ -193,7 +195,7 @@ function buildWorld(scene, renderer) {
   const W1 = SEG + 1, hf = new Uint16Array(pos.count); for (let i = 0; i < pos.count; i++) hf[i] = G.DataUtils.toHalfFloat(hgt[i]);
   const hTex = new G.DataTexture(hf, W1, W1, G.RedFormat, G.HalfFloatType); hTex.magFilter = hTex.minFilter = G.LinearFilter; hTex.needsUpdate = true;
   const water = makeWater(hTex, SIZE * W1 / SEG); root.add(water);
-  const woodAt = (x, z) => (WORK ? 0.35 : siteDist(x, z) < 1.05 ? 0 : sm(0.44, 0.6, fbm(x * 0.011 + 50, z * 0.011 - 20, 3)) * sm(2.4, 4, H(x, z)));
+  const woodAt = (x, z) => (WORK ? (paved(x, z, 2) || way(x, z) ? 0 : 0.35) : siteDist(x, z) < 1.05 ? 0 : sm(0.44, 0.6, fbm(x * 0.011 + 50, z * 0.011 - 20, 3)) * sm(2.4, 4, H(x, z)));
   const gs = { y: 0, g: 0, c: [0, 0, 0] }, sample = (x, z) => { const u = clamp((x / SIZE + 0.5) * SEG, 0, SEG - 1.001), v = clamp((z / SIZE + 0.5) * SEG, 0, SEG - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * W1 + i, p = hgt[k], q = hgt[k + 1], r = hgt[k + W1], t = hgt[k + W1 + 1]; gs.y = a + b < 1 ? p + (q - p) * a + (r - p) * b : t + (r - t) * (1 - a) + (q - t) * (1 - b); const n = (b > 0.5 ? k + W1 : k) + (a > 0.5 ? 1 : 0); gs.g = wts[n * 4] * (siteDist(x, z) < 0.5 ? 0.7 : 1); gs.c[0] = col[n * 3]; gs.c[1] = col[n * 3 + 1]; gs.c[2] = col[n * 3 + 2]; return gs; };
 
   // ---- houses (merged by material)
@@ -307,7 +309,7 @@ function buildWorld(scene, renderer) {
     /** heights, colours and water depth again, everywhere or in one square */
     world.reshape = (x, z, r) => {
       const at = (v) => clamp(Math.round((v / SIZE + 0.5) * SEG), 0, SEG), all = r === undefined, i0 = all ? 0 : at(x - r - cell), i1 = all ? SEG : at(x + r + cell), j0 = all ? 0 : at(z - r - cell), j1 = all ? SEG : at(z + r + cell);
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * W + i, h = H2(pos.getX(k), pos.getZ(k)); hgt[k] = h; pos.setY(k, h); hf[k] = G.DataUtils.toHalfFloat(h); }
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * W + i, h = H2(pos.getX(k), pos.getZ(k)); hgt[k] = h; pos.setY(k, paved(pos.getX(k), pos.getZ(k), -0.5) ? h - 0.35 : h); /* the stones of the square lie at the true height, the soil under them */ hf[k] = G.DataUtils.toHalfFloat(h); }
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * W + i, nx = hgt[i > 0 ? k - 1 : k] - hgt[i < SEG ? k + 1 : k], nz = hgt[j > 0 ? k - W : k] - hgt[j < SEG ? k + W : k], ny = 2 * cell, l = Math.hypot(nx, ny, nz); nor.setXYZ(k, nx / l, ny / l, nz / l); tint(k); }
       for (const n of ['position', 'normal', 'color', 'wts']) geo.attributes[n].needsUpdate = true; hTex.needsUpdate = true; grass.reset();
     };

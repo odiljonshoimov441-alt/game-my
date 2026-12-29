@@ -1,6 +1,7 @@
 // Elements: Battle - maps made in the workspace: what a map is, what may stand on it, and the rules a creator can change for everyone.
 import { clamp } from './engine.js';
 import { cleanName, P } from './profile.js';
+import { modeOf } from './modes.js';
 /** what can be placed. r: rough size, used by the editor to pick things up; g: group in the palette */
 export const KIND = {
   house: { n: 'Uy', r: 4, g: 'Binolar' }, villa: { n: 'Katta uy', r: 6, g: 'Binolar' }, store: { n: 'Ombor', r: 9, g: 'Binolar' }, tower: { n: 'Minora', r: 3, g: 'Binolar' }, wall: { n: 'Tosh devor', r: 3, g: 'Binolar' }, column: { n: 'Ustun', r: 1.5, g: 'Binolar' }, crate: { n: 'Quti', r: 1.2, g: 'Binolar' }, torch: { n: 'Mash‘ala', r: 1.5, g: 'Binolar' },
@@ -25,6 +26,7 @@ export const cleanTitle = (s) => String(s ?? '').replace(/[<>&"`\\\u0000-\u001f]
 /** the game mode a map is played with */
 export function mapMode(m) {
   const base = { name: m.name, world: 'work', map: m, monsters: 0, lvl: m.lvl, about: RULE[m.rule] };
+  if (m.rule === 'park') return { ...modeOf('park'), map: m }; // only the built-in park has this rule
   if (m.rule === 'last') return { ...base, id: 'fast', start: m.zone, bots: m.bots, zones: [[0.6, 25, 25, 4], [0.34, 20, 20, 7], [0.14, 15, 20, 11], [0.012, 12, 25, 16]].map(([k, wait, shrink, dmg]) => ({ r: Math.max(2, m.zone * k), wait, shrink, dmg })) };
   if (m.rule === 'team') return { ...base, id: 'team', goal: 30, size: 5, limit: 420 };
   if (m.rule === 'wave') return { ...base, id: 'wave', bots: 0, waves: 10 };

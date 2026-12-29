@@ -17,6 +17,7 @@ const hash = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest('
 // The creator's code itself is written nowhere: only this fingerprint, from which the code cannot be worked out. 16 random signs.
 const CREATOR = 'ed19b356d35a623c284ad1db7be303152616e82a2ff9e857e4dba6f87c54a8e3', CREATOR_NICK = 'shoimovvv';
 const CAPS = { br: 8, big: 8, fast: 8, team: 8, wave: 4, duel: 2, test: 8, testduel: 2 }; // players in one online match; test, testduel: the small test version, which meets only itself
+const PARK = 12; // players in one park; when it is full the next one opens
 const WAIT = 60000; // how long the first player waits; after that computer fighters take the empty places
 const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
@@ -71,6 +72,7 @@ export class Hub extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env); this.sql = ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS acc (uid TEXT PRIMARY KEY, profile TEXT, at INTEGER); CREATE TABLE IF NOT EXISTS keys (h TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS goog (sub TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS creators (uid TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS maps (id TEXT PRIMARY KEY, uid TEXT, name TEXT, rule TEXT, pub INTEGER, n INTEGER, at INTEGER, data TEXT); CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT); CREATE TABLE IF NOT EXISTS pics (id TEXT PRIMARY KEY, at INTEGER, data BLOB); CREATE TABLE IF NOT EXISTS moved (old TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS ranks (uid TEXT PRIMARY KEY, nick TEXT, rp INTEGER, at INTEGER); CREATE INDEX IF NOT EXISTS ranks_rp ON ranks (rp DESC); CREATE TABLE IF NOT EXISTS nicks (k TEXT PRIMARY KEY, uid TEXT, at INTEGER); CREATE INDEX IF NOT EXISTS nicks_uid ON nicks (uid); CREATE TABLE IF NOT EXISTS games (uid TEXT, at INTEGER, data TEXT, PRIMARY KEY (uid, at)) WITHOUT ROWID; CREATE TABLE IF NOT EXISTS drafts (uid TEXT, k TEXT, at INTEGER, data TEXT, PRIMARY KEY (uid, k)) WITHOUT ROWID;');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS park (uid TEXT PRIMARY KEY, nick TEXT, w INTEGER, l INTEGER, at INTEGER); CREATE INDEX IF NOT EXISTS park_w ON park (w DESC)'); this.beat = new Map();
     this.renew();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     this.on = new Map(); this.rooms = new Map(); // uid -> socket, lobby code -> uid; rebuilt after a nap
@@ -210,10 +212,13 @@ export class Hub extends DurableObject {
     }
     if (!a.uid || this.on.get(a.uid) !== ws) return;
     if (d.t === 'm') { // to one friend, or to the whole party at once
-      const out = JSON.stringify({ t: 'm', from: a.uid, d: d.d }), off = []; for (const u of (Array.isArray(d.to) ? d.to : [d.to]).slice(0, 8)) { const w = this.on.get(u); if (w) { try { w.send(out); } catch { off.push(u); } } else off.push(u); } if (off.length) this.send(ws, { t: 'off', u: off });
+      const out = JSON.stringify({ t: 'm', from: a.uid, d: d.d }), off = []; for (const u of (Array.isArray(d.to) ? d.to : [d.to]).slice(0, 16)) { const w = this.on.get(u); if (w) { try { w.send(out); } catch { off.push(u); } } else off.push(u); } if (off.length) this.send(ws, { t: 'off', u: off });
     } else if (d.t === 'who') this.send(ws, { t: 'who', on: (Array.isArray(d.u) ? d.u : []).slice(0, 200).filter((u) => this.on.has(u)) });
     else if (d.t === 'room') { if (a.room && this.rooms.get(a.room) === a.uid) this.rooms.delete(a.room); const own = isRoom(d.code) ? this.rooms.get(d.code) : 0, ok = isRoom(d.code) && (!own || own === a.uid || !this.on.has(own)); if (ok) this.rooms.set(d.code, a.uid); ws.serializeAttachment({ ...a, room: ok ? d.code : '' }); this.send(ws, { t: 'room', code: d.code || '', ok }); }
     else if (d.t === 'q' || d.t === 'uq') this.queue(ws, a, d);
+    else if (d.t === 'pk') this.parkIn(ws, a, d);
+    else if (d.t === 'pkx') this.parkOut(ws);
+    else if (d.t === 'pkl') this.parkLoss(a, d);
     else if (d.t === 'find') { const u = this.rooms.get(d.code); this.send(ws, { t: 'found', code: d.code, uid: u && this.on.has(u) ? u : '' }); }
   }
   // ---- online match: everybody who waits for the same mode. The place in the queue is kept on the socket, so a nap of the server loses nothing.
@@ -231,7 +236,24 @@ export class Hub extends DurableObject {
     }
     const n = {}; for (const q of all) if (q.mode.startsWith('test') === mode.startsWith('test')) n[q.mode] = (n[q.mode] || 0) + 1; this.send(ws, { t: 'q', mode, n: l.length, cap, left, all: n, on: this.on.size });
   }
-  drop(ws) { const a = ws.deserializeAttachment(); if (!a || !a.uid || this.on.get(a.uid) !== ws) return; this.on.delete(a.uid); if (a.room && this.rooms.get(a.room) === a.uid) this.rooms.delete(a.room); }
+  // ---- the park: one open place, or several when many people come. Who is where is kept on the sockets, so a nap of the server loses nothing.
+  parkOf(id) { const l = []; for (const [uid, ws] of this.on) { const a = ws.deserializeAttachment(); if (a && a.pk && (!id || a.pk.id === id)) l.push({ uid, ws, ...a.pk }); } return l.sort((x, y) => x.at - y.at); }
+  parkTell(id) { const l = this.parkOf(id); if (!l.length) return; const m = { t: 'pk', id, lead: l[0].uid, m: l.map((q) => ({ pid: q.uid, s: q.s, ...q.card })) }; for (const q of l) this.send(q.ws, m); }
+  parkIn(ws, a, d) {
+    const c = d.c && typeof d.c === 'object' ? d.c : {}, card = { nick: String(c.nick || '').slice(0, 24), el: String(c.el || '').slice(0, 8), lvl: c.lvl | 0 }, rooms = new Map(), f = new Set(Array.isArray(d.f) ? d.f.slice(0, 60) : []);
+    if (a.pk) { this.parkOut(ws); a = ws.deserializeAttachment(); } for (const q of this.parkOf()) { if (!rooms.has(q.id)) rooms.set(q.id, []); rooms.get(q.id).push(q); }
+    const free = [...rooms].filter(([, l]) => l.length < PARK), rank = ([id, l]) => (id === d.id ? 1e6 : 0) + l.filter((q) => f.has(q.uid)).length * 100 + l.length; free.sort((x, y) => rank(y) - rank(x));
+    const [id, l] = free[0] || [rnd(8), []], used = new Set(l.map((q) => q.s)); let s = 0; while (used.has(s)) s++; ws.serializeAttachment({ ...a, q: null, pk: { id, s, at: Date.now(), card } }); this.parkTell(id); this.parkTop([{ uid: a.uid, ws }]);
+  }
+  parkOut(ws) { const a = ws.deserializeAttachment(); if (!a || !a.pk) return; const id = a.pk.id; ws.serializeAttachment({ ...a, pk: null }); this.parkTell(id); }
+  parkTop(to) { const l = this.sql.exec('SELECT uid, nick, w FROM park WHERE w > 0 ORDER BY w DESC, at LIMIT 10').toArray(); for (const q of to) { const m = this.one('SELECT w FROM park WHERE uid = ?', q.uid); this.send(q.ws, { t: 'pkt', list: l.map((r) => [r.nick, r.w, r.uid === q.uid ? 1 : 0]), my: m ? m.w : 0 }); } }
+  /** the beaten player reports who won; both have to be in the same park, and the same two cannot do it endlessly */
+  parkLoss(a, d) {
+    if (!a.pk || !isUid(d.by) || d.by === a.uid) return; const w = this.on.get(d.by), b = w && w.deserializeAttachment(); if (!b || !b.pk || b.pk.id !== a.pk.id) return; const now = Date.now(), pair = [a.uid, d.by].join(), last = this.beat.get(a.uid) || 0, p = this.beat.get(pair) || { n: 0, at: now }; if (now - last < 3000) return; if (now - p.at > 36e5) { p.n = 0; p.at = now; } if (++p.n > 40) return; if (this.beat.size > 5000) this.beat.clear(); this.beat.set(a.uid, now); this.beat.set(pair, p);
+    const add = (uid, card, win) => { const nick = this.nickOf(nickKey(card.nick)) === uid || !this.nickOf(nickKey(card.nick)) ? card.nick.slice(0, 16) || 'Jangchi' : 'Jangchi'; this.sql.exec('INSERT INTO park VALUES (?, ?, ?, ?, ?) ON CONFLICT (uid) DO UPDATE SET nick = excluded.nick, w = w + excluded.w, l = l + excluded.l, at = excluded.at', uid, nick, win ? 1 : 0, win ? 0 : 1, now); };
+    add(d.by, b.pk.card, true); add(a.uid, a.pk.card, false); this.parkTop(this.parkOf(a.pk.id));
+  }
+  drop(ws) { const a = ws.deserializeAttachment(); if (!a || !a.uid || this.on.get(a.uid) !== ws) return; this.on.delete(a.uid); if (a.pk) { try { ws.serializeAttachment({ ...a, pk: null }); } catch { /* closed */ } this.parkTell(a.pk.id); } if (a.room && this.rooms.get(a.room) === a.uid) this.rooms.delete(a.room); }
   webSocketClose(ws) { this.drop(ws); try { ws.close(); } catch { /* closed */ } }
   webSocketError(ws) { this.drop(ws); }
 }
