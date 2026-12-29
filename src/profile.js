@@ -7,7 +7,7 @@ const rnd = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (v) => 
 export const cleanName = (s) => String(s ?? '').replace(/[<>&"'`\\\u0000-\u001f]/g, '').trim().slice(0, 16);
 export const cleanText = (s) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200);
 export const cleanCode = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
-export const DEF = { sens: 1, ads: 1, fov: 70, invert: false, vol: 0.7, music: 0.6, voice: 1, quality: 'auto', shake: 1, showFps: false, nums: true, auto: true };
+export const DEF = { sens: 1, ads: 1, fov: 70, invert: false, vol: 0.7, music: 0.6, voice: 1, quality: 'auto', shake: 1, showFps: false, nums: true, auto: true, ranked: true, fp: false };
 export const cleanKey = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
 const LOG = 50, cleanLog = (l) => (Array.isArray(l) ? l : []).filter((g) => g && Number.isSafeInteger(g.at)).map((g) => { const o = { at: g.at, m: String(g.m || ''), n: cleanName2(g.n), w: g.w ? 1 : 0 }; for (const k of ['k', 'b', 'p', 't', 's', 'x', 'v']) o[k] = Math.max(0, +g[k] || 0); return o; });
 const cleanName2 = (s) => String(s ?? '').replace(/[<>&"`\\\u0000-\u001f]/g, '').trim().slice(0, 28);
@@ -46,6 +46,6 @@ export function addMatch(r) {
   const s = P.stats; if (r.mode === 'duel') { s.duels++; if (r.won) s.duelWins++; } else { s.games++; if (r.won) s.wins++; s.best = Math.max(s.best, r.kills); if (r.mode === 'wave') s.wave = Math.max(s.wave, r.won ? r.wave : r.wave - 1); if (r.won && r.mode === 'big') s.bigWins++; if (r.won && r.mode === 'team') s.teamWins++; } s.kills += r.kills; s.mons += r.mons; s.time += Math.round(r.time); s.avatars += r.avatars || 0; if (!r.won) s.deaths++;
   const xp = r.mode === 'duel' ? (r.won ? 200 : 40) + r.kills * 5 : 40 + r.kills * 25 + r.mons * 8 + (r.mode === 'wave' ? r.wave * 18 + (r.won ? 120 : 0) : r.mode === 'team' ? (r.won ? 140 : 50) : r.won ? (r.mode === 'big' ? 400 : r.mode === 'fast' ? 130 : 250) : Math.max(0, Math.round((1 - r.place / Math.max(2, r.total)) * 100))), was = accLevel().l; P.xp += xp;
   P.log.unshift({ at: Date.now(), m: r.mode, n: cleanName2(r.name), w: r.won ? 1 : 0, k: r.kills, b: r.mons, p: r.place | 0, t: r.total | 0, s: Math.round(r.time), x: xp, v: r.mode === 'wave' ? r.wave : 0 }); P.log.length = Math.min(P.log.length, LOG);
-  const d = rankGain(r, P.rp), rank = d === null ? null : { was: P.rp, d }; if (rank) { P.rp += d; P.rpBest = Math.max(P.rpBest, P.rp); }
+  const d = r.ranked === false ? null : rankGain(r, P.rp), rank = d === null ? null : { was: P.rp, d }; if (rank) { P.rp += d; P.rpBest = Math.max(P.rpBest, P.rp); }
   const got = GOALS.filter((g) => !P.done.includes(g[0]) && g[3](s) >= g[4]); got.forEach((g) => P.done.push(g[0])); save(); return { xp, up: accLevel().l > was ? accLevel().l : 0, got, rank };
 }

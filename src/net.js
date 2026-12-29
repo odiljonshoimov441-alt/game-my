@@ -29,8 +29,8 @@ function heard(d, w) {
   else if (d.t === 'who') { const on = new Set(d.on); for (const c of near()) { const l = N.links.get(c); if (on.has(c)) { if (l) { l.miss = 0; if (!l.srv || !l.hi) greet(c, l); } else greet(c, link(c)); } else if (l && l.srv && ++l.miss > 1) { l.srv = false; gone(c, l); } } }
   else if (d.t === 'off') for (const c of d.u) { const l = N.links.get(c); if (l && l.srv && !l.hi) { l.srv = false; gone(c, l); } }
   else if (d.t === 'found') { const j = joining; if (!j || d.code !== j.code || j.uid) return; if (d.uid) met(j, d.uid); else j.srv = 2; }
-  else if (d.t === 'q') { if (N.q && N.q.mode === d.mode) { Object.assign(N.q, { n: d.n | 0, cap: d.cap | 0, on: d.on | 0, all: d.all && typeof d.all === 'object' ? d.all : {} }); if (!N.q.now) N.q.end = Date.now() + Math.max(0, Math.min(60000, +d.left || 0)); fire('queue'); } }
-  else if (d.t === 'solo') { if (N.q && N.q.mode === d.mode) alone(); }
+  else if (d.t === 'q') { if (N.q && qKey() === d.mode) { Object.assign(N.q, { n: d.n | 0, cap: d.cap | 0, on: d.on | 0, all: d.all && typeof d.all === 'object' ? d.all : {} }); if (!N.q.now) N.q.end = Date.now() + Math.max(0, Math.min(60000, +d.left || 0)); fire('queue'); } }
+  else if (d.t === 'solo') { if (N.q && qKey() === d.mode) alone(); }
   else if (d.t === 'mt') matched(d);
   else if (d.t === 'room' && !d.ok && d.code && d.code === N.room) { closeRoom(); openRoom(); }
 }
@@ -44,17 +44,18 @@ function who() { const u = [...near()]; if (up() && u.length) tell({ t: 'who', u
 let wish = false; // the lobby button was pressed before the line was ready
 const status = () => { if (N.state !== 'busy' || N.srv) set(N.srv || (peer && peer.open) ? 'on' : running ? 'connecting' : 'off'); if (wish && N.state === 'on') { wish = false; openRoom(); } };
 // ---- online match with strangers: the server puts players together, the first one starts the match
-export function queue(mode) { if (N.party) return 'Avval guruhdan chiqing. Guruh bilan bo‘lsa, “Guruh bilan boshlash”ni bosing'; if (!up()) return N.state === 'connecting' ? 'Serverga ulanmoqda, bir ozdan keyin yana bosing' : 'O‘yin serveriga ulanib bo‘lmadi'; closeRoom(); joining = null; N.want = null; N.q = { mode: modeOf(mode).id, n: 1, cap: 0, on: 0, all: {}, end: Date.now() + 60000, now: false }; askMatch(); return ''; }
+export function queue(mode) { if (N.party) return 'Avval guruhdan chiqing. Guruh bilan bo‘lsa, “Guruh bilan boshlash”ni bosing'; if (!up()) return N.state === 'connecting' ? 'Serverga ulanmoqda, bir ozdan keyin yana bosing' : 'O‘yin serveriga ulanib bo‘lmadi'; closeRoom(); joining = null; N.want = null; N.q = { mode: modeOf(mode).id, r: ranked() ? 1 : 0, n: 1, cap: 0, on: 0, all: {}, end: Date.now() + 60000, now: false }; askMatch(); return ''; }
 export function unqueue() { if (!N.q) return; N.q = null; tell({ t: 'uq' }); }
-const askMatch = () => { if (N.q) tell({ t: 'q', mode: N.q.mode, c: me(), now: N.q.now ? 1 : 0 }); };
+const qKey = () => N.q.mode + (N.q.r ? '' : '_u');
+const askMatch = () => { if (N.q) tell({ t: 'q', mode: qKey(), c: me(), now: N.q.now ? 1 : 0 }); };
 const alone = () => { if (!N.q) return; const m = N.q.mode; unqueue(); fire('alone', m); }; // nobody came: computer fighters
 setInterval(() => { if (N.q && Date.now() > N.q.end + (N.q.now ? 0 : 6000)) alone(); else askMatch(); }, 2000); // the server says when; without its answer the game starts by itself
 /** do not wait any longer: play with whoever has been found */
 export function startNow() { if (!N.q || N.q.now) return; N.q.now = true; N.q.end = Date.now() + 4000; askMatch(); }
 const again = (mode) => { const e = queue(mode); if (e) fire('note', e); fire('queue'); };
 function matched(d) {
-  if (!N.q || N.party) return; const id = String(d.id), mode = modeOf(d.mode).id, lead = cleanCode(d.lead), m = (Array.isArray(d.m) ? d.m : []).slice(0, MANY).map((q) => ({ pid: cleanCode(q.pid), ...card(q) })); if (m.length < 2 || !m.some((q) => q.pid === P.code) || !m.some((q) => q.pid === lead)) return;
-  N.q = null; if (N.mic) mic(false); N.party = { lead, mode, m, pub: true, id, ready: new Set([P.code]), go: false }; for (const q of m) if (q.pid !== P.code) Object.assign(N.links.get(q.pid) || link(q.pid), { nick: q.nick, el: q.el, lvl: q.lvl, srv: true, hi: true, st: 'lobby', miss: 0 }); fire('found', m.length); fire('change');
+  if (!N.q || N.party) return; const id = String(d.id), mk = String(d.mode), r = mk.endsWith('_u') ? 0 : 1, mode = modeOf(mk.replace(/_u$/, '')).id, lead = cleanCode(d.lead), m = (Array.isArray(d.m) ? d.m : []).slice(0, MANY).map((q) => ({ pid: cleanCode(q.pid), ...card(q) })); if (m.length < 2 || !m.some((q) => q.pid === P.code) || !m.some((q) => q.pid === lead)) return;
+  N.q = null; if (N.mic) mic(false); N.party = { lead, mode, r, m, pub: true, id, ready: new Set([P.code]), go: false }; for (const q of m) if (q.pid !== P.code) Object.assign(N.links.get(q.pid) || link(q.pid), { nick: q.nick, el: q.el, lvl: q.lvl, srv: true, hi: true, st: 'lobby', miss: 0 }); fire('found', m.length); fire('change');
   const t0 = Date.now(), here = () => N.party && N.party.id === id && !N.party.go, tick = setInterval(() => {
     if (!here()) return clearInterval(tick); const p = N.party, late = Date.now() - t0;
     if (p.lead !== P.code) { send(p.lead, { t: 'rd', id }); if (late > 14000) { clearInterval(tick); leave(); again(mode); } return; }
@@ -127,7 +128,10 @@ function wire(c, conn) {
 }
 function lost(c) { deaf(c); fire('gone', c); if (inParty(c)) drop(c); N.invites.delete(c); fire('change'); }
 function drop(c) { const p = N.party; p.m = p.m.filter((q) => q.pid !== c); fire('left', c); if (p.lead === c) p.lead = p.m[0].pid; if (p.m.length < 2) N.party = null; else if (p.lead === P.code) share(); hush(); }
-const share = () => { cast({ t: 'pt', lead: P.code, mode: N.party.mode, m: N.party.m }); fire('change'); };
+/** does this match change the rank points? The head of the party decides */
+export const ranked = () => (N.party && (N.party.pub || N.party.lead !== P.code) ? N.party.r !== 0 : P.set.ranked !== false);
+export function setRanked(v) { if (N.party && (N.party.pub || !isLead())) return; P.set.ranked = !!v; save(); if (N.party) share(); fire('change'); }
+const share = () => { cast({ t: 'pt', r: ranked() ? 1 : 0, lead: P.code, mode: N.party.mode, m: N.party.m }); fire('change'); };
 function got(c, d, l) {
   const F = friend(c);
   switch (d.t) {
@@ -139,7 +143,7 @@ function got(c, d, l) {
     case 'po': l.ping = Math.max(0, Math.round(performance.now() - d.s)); return;
     case 'fr': if (F) { send(c, { t: 'fo', ...me() }); return; } if (sent.has(c)) { befriend(c, d); send(c, { t: 'fo', ...me() }); return; } if (!asked.has(c) || Date.now() - asked.get(c).at > 20000) { asked.set(c, { ...card(d), at: Date.now() }); fire('ask', c, card(d)); } return;
     case 'fo': if (sent.has(c)) { sent.delete(c); befriend(c, d); fire('friend', c); } return;
-    case 'pt': { if (c !== d.lead || !(N.want === c || (N.party && N.party.lead === c) || (N.party && inParty(c)))) return; const was = N.party && N.party.pub ? { pub: true, id: N.party.id, go: N.party.go, ready: N.party.ready } : {}, m = (Array.isArray(d.m) ? d.m : []).slice(0, was.pub ? MANY : MAX).map((q) => ({ pid: cleanCode(q.pid), ...card(q) })); if (!m.some((q) => q.pid === P.code)) { if (N.party) { N.party = null; hush(); fire('kicked'); fire('change'); } return; } N.want = null; joining = null; N.party = { ...was, lead: c, mode: modeOf(d.mode).id, m }; who(); m.forEach((q) => open(q.pid)); if (N.mic) dial(); fire('change'); return; }
+    case 'pt': { if (c !== d.lead || !(N.want === c || (N.party && N.party.lead === c) || (N.party && inParty(c)))) return; const was = N.party && N.party.pub ? { pub: true, id: N.party.id, go: N.party.go, ready: N.party.ready } : {}, m = (Array.isArray(d.m) ? d.m : []).slice(0, was.pub ? MANY : MAX).map((q) => ({ pid: cleanCode(q.pid), ...card(q) })); if (!m.some((q) => q.pid === P.code)) { if (N.party) { N.party = null; hush(); fire('kicked'); fire('change'); } return; } N.want = null; joining = null; N.party = { ...was, lead: c, r: d.r === 0 ? 0 : 1, mode: modeOf(d.mode).id, m }; who(); m.forEach((q) => open(q.pid)); if (N.mic) dial(); fire('change'); return; }
   }
   const mate = inParty(c); if (!F && !mate) return; // strangers can only ask to be friends
   switch (d.t) {

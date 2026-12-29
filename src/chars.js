@@ -62,6 +62,8 @@ export function makeChar(el, variant = 0) {
   /** start the next fighting move of a set; returns it so the shot can leave at the right moment */
   ch.play = (set, still, n) => { const L = MOVES[set]; let i = n ?? ch.combo++ % L.length; if (L[i].stand && !still) i = ch.combo++ % L.length; if (L[i].stand && !still) i = 0; ch.mv = { m: L[i], t: 0, i }; ch.em = ch.tk = null; return ch.mv; };
   /** a close-range technique; hold = the moment at which it waits for the ground */
+  /** first person: one does not see one's own head */
+  ch.noHead = (v) => { const h = ch.cur.B.head; if (h && (v || h.userData.off)) { h.scale.setScalar(v ? 0.001 : 1); h.userData.off = v; } };
   ch.trick = (id) => { ch.idleT = 0; ch.em = ch.mv = null; ch.tk = TRICKS[id] ? { n: id, t: 0, tk: true, hold: 0 } : null; };
   /** where the feet are, in the fighter's own space */
   ch.feet = () => { root.updateMatrixWorld(true); return ['rFoot', 'lFoot'].map((n, i) => { const v = ch.ft[i], b = ch.cur.B[n]; if (b) root.worldToLocal(b.getWorldPosition(v)); return v; }); };

@@ -192,6 +192,7 @@ function buildWorld(scene, renderer) {
   const W1 = SEG + 1, hf = new Uint16Array(pos.count); for (let i = 0; i < pos.count; i++) hf[i] = G.DataUtils.toHalfFloat(hgt[i]);
   const hTex = new G.DataTexture(hf, W1, W1, G.RedFormat, G.HalfFloatType); hTex.magFilter = hTex.minFilter = G.LinearFilter; hTex.needsUpdate = true;
   const water = makeWater(hTex, SIZE * W1 / SEG); root.add(water);
+  const woodAt = (x, z) => (WORK ? 0.35 : siteDist(x, z) < 1.05 ? 0 : sm(0.44, 0.6, fbm(x * 0.011 + 50, z * 0.011 - 20, 3)) * sm(2.4, 4, H(x, z)));
   const gs = { y: 0, g: 0, c: [0, 0, 0] }, sample = (x, z) => { const u = clamp((x / SIZE + 0.5) * SEG, 0, SEG - 1.001), v = clamp((z / SIZE + 0.5) * SEG, 0, SEG - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * W1 + i, p = hgt[k], q = hgt[k + 1], r = hgt[k + W1], t = hgt[k + W1 + 1]; gs.y = a + b < 1 ? p + (q - p) * a + (r - p) * b : t + (r - t) * (1 - a) + (q - t) * (1 - b); const n = (b > 0.5 ? k + W1 : k) + (a > 0.5 ? 1 : 0); gs.g = wts[n * 4] * (siteDist(x, z) < 0.5 ? 0.7 : 1); gs.c[0] = col[n * 3]; gs.c[1] = col[n * 3 + 1]; gs.c[2] = col[n * 3 + 2]; return gs; };
 
   // ---- houses (merged by material)
@@ -251,15 +252,15 @@ function buildWorld(scene, renderer) {
   putCrates();
 
   // ---- trees (two instanced kinds) and rocks
-  const trees = [];
+  const trees = [], hash2 = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
   const step = CHEAP ? 12 : 6.5;
   if (!WORK) for (let gx = -ISL; gx < ISL; gx += step) for (let gz = -ISL; gz < ISL; gz += step) {
     const x = gx + wr() * step, z = gz + wr() * step, d = Math.hypot(x, z); if (d > ISL * 0.93) continue;
     const y = H(x, z); if (y < 2.2 || y > 46) continue; if (siteDist(x, z) < 1.12) continue;
     const f = fbm(x * 0.011 + 50, z * 0.011 - 20, 3), p = sm(0.42, 0.62, f) * 0.62 + 0.015; if (wr() > p) continue; if (slopeAt(x, z) > 0.7) continue;
-    const pn = wr() < (y > 22 ? 0.85 : 0.35), t = { x, y: y - 0.05, z, s: 0.75 + wr() * 0.65, r: wr() * 6.28, k: pn ? 3 + ((wr() * 2) | 0) : wr() < 0.22 ? 2 : (wr() * 2) | 0 }; trees.push(t); circ(x, z, 0.32 * t.s, y + 6);
+    const pn = wr() < (y > 22 ? 0.85 : 0.35), t = { x, y: y - 0.05, z, s: 0.75 + wr() * 0.65, r: wr() * 6.28, k: pn ? 3 + ((wr() * 2) | 0) : wr() < 0.22 ? 2 : (wr() * 2) | 0 }; if (hash2(gx, gz) < woodAt(x, z) * 0.62) { t.k = hash2(gz, gx) < 0.07 ? 7 : 5 + ((hash2(gx + 3, gz) * 2) | 0); t.s = 0.8 + (t.s - 0.75) * 0.75; } trees.push(t); circ(x, z, 0.32 * t.s, y + 6);
   }
-  const forest = makeForest(root, renderer, trees, WORK ? 500 : 0), grass = makeGrass(root, sample), rain = makeRain(root);
+  const forest = makeForest(root, renderer, trees, WORK ? 500 : 0), grass = makeGrass(root, sample, woodAt), rain = makeRain(root);
   const rockG = (() => { const g = new G.IcosahedronGeometry(1, CHEAP ? 1 : 4), p = g.attributes.position, v = new G.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); let d = 1 + (vn(v.x * 1.6 + 9, v.z * 1.6 + v.y * 2.1) - 0.5) * 0.75; for (const [a, b, c, k] of [[0.8, 0.5, 0.2, 0.72], [-0.6, 0.6, 0.5, 0.7], [0.1, 0.3, -0.95, 0.74], [-0.3, 0.95, -0.1, 0.62], [0.2, 0.1, 0.97, 0.75]]) { const e = (v.x * a + v.y * b + v.z * c) * d; if (e > k) d *= k / e * 0.85 + 0.15; } d += (vn(v.x * 5 + 3, v.z * 5 + v.y * 6) - 0.5) * 0.12; v.multiplyScalar(d); p.setXYZ(i, v.x, v.y, v.z); } const m = mergeVertices((g.deleteAttribute('uv'), g.deleteAttribute('normal'), g), 1e-4); m.computeVertexNormals(); return colorize(m, 0x9a9184, 0); })();
   const rocks = []; for (let i = 0; i < (WORK ? 0 : BIG ? 1700 : 700); i++) { const a = wr() * 6.28, d = Math.sqrt(wr()) * ISL * 0.9, x = Math.cos(a) * d, z = Math.sin(a) * d, y = H(x, z); if (y < 0.5 || siteDist(x, z) < 1.0) continue; rocks.push({ x, y, z, s: 0.5 + Math.pow(wr(), 2) * 3.2, r: wr() * 6 }); }
   const rockMat = surface('rock', 0.35, 0.12, { roughness: 0.95 }), putRocks = (rocks) => { if (!rocks.length) return; const im = new G.InstancedMesh(rockG, rockMat, rocks.length), m4 = new G.Matrix4(), q = new G.Quaternion(), e = new G.Euler(); rocks.forEach((r, i) => { e.set((wr() - 0.5) * 0.7, r.r, (wr() - 0.5) * 0.7); q.setFromEuler(e); m4.compose(new G.Vector3(r.x, r.y + r.s * 0.12, r.z), q, new G.Vector3(r.s * 1.2, r.s * 0.8, r.s)); im.setMatrixAt(i, m4); if (r.s > 1.3) circ(r.x, r.z, r.s * 0.95, r.y + r.s * 0.9); }); im.castShadow = !CHEAP; im.receiveShadow = !CHEAP; splitCrowd(im, 90, into); };
@@ -291,9 +292,9 @@ function buildWorld(scene, renderer) {
       const e = 1 - Math.exp(-dt / 5); for (const q of ['cover', 'storm', 'wind']) w[q] += (k[q] - w[q]) * e; w.rain += ((w.storm > 0.75 ? k.rain : 0) - w.rain) * e; w.wet += ((w.rain > 0.3 ? 1 : 0) - w.wet) * (1 - Math.exp(-dt / (w.rain > 0.3 ? 9 : 26)));
       w.flash = Math.max(0, w.flash - dt * 3.5); w.thunder = 0; if (w.rain > 0.6 && (w.next -= dt) < 0) { w.next = 11 + fx() * 16; w.flash = 1; w.thunder = 0.6 + fx() * 1.8; }
       const fl = w.flash > 0.75 || (w.flash > 0.3 && w.flash < 0.5) ? w.flash : 0, u = sky.material.uniforms; u.cover.value = w.cover; u.storm.value = w.storm; u.flash.value = fl * 0.5;
-      SKYU.wet.value = w.wet; SKYU.wind.value = w.wind; sun.intensity = lerp(3.4, 0.55, w.storm) + fl * 2; hemi.intensity = lerp(0.35, 0.5, w.storm) + fl; SKYU.light.value = lerp(1, 0.4, w.storm) + fl * 0.5;
+      SKYU.wet.value = w.wet; SKYU.wind.value = w.wind; sun.intensity = lerp(3.9, 0.55, w.storm) + fl * 2; hemi.intensity = lerp(0.35, 0.5, w.storm) + fl; SKYU.light.value = lerp(1, 0.4, w.storm) + fl * 0.5;
       scene.fog.color.copy(FC).lerp(FS, w.storm); world.fogMul = 1 + w.storm * 0.9 + w.rain * 0.7; rain.visible = w.rain > 0.02; rain.material.uniforms.a.value = w.rain;
-      bakeT -= dt; if (baked < 0 || (Math.abs(w.storm - baked) > 0.12 && bakeT < 0)) { baked = w.storm; bakeT = 1.5; bakeEnv(); } scene.environmentIntensity = 0.85;
+      bakeT -= dt; if (baked < 0 || (Math.abs(w.storm - baked) > 0.12 && bakeT < 0)) { baked = w.storm; bakeT = 1.5; bakeEnv(); } scene.environmentIntensity = 0.72;
       sky.position.copy(cam.position); water.position.x = Math.round(cam.position.x / 50) * 50; water.position.z = Math.round(cam.position.z / 50) * 50; forest.update(focus.x, focus.z); grass.update(focus.x, focus.z);
     },
   };

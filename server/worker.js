@@ -194,7 +194,7 @@ export class Hub extends DurableObject {
   waiting() { const l = []; for (const [uid, ws] of this.on) { const a = ws.deserializeAttachment(); if (a && a.q) l.push({ uid, ws, a, ...a.q }); } return l.sort((x, y) => x.at - y.at); }
   queue(ws, a, d) {
     if (d.t === 'uq') { if (a.q) ws.serializeAttachment({ ...a, q: null }); return; }
-    const mode = String(d.mode), cap = CAPS[mode]; if (!cap) return; const c = d.c && typeof d.c === 'object' ? d.c : {}, card = { nick: String(c.nick || '').slice(0, 24), el: String(c.el || '').slice(0, 8), lvl: c.lvl | 0 };
+    const mode = String(d.mode), cap = CAPS[mode.replace(/_u$/, '')]; /* _u: unranked, waits apart from ranked */ if (!cap) return; const c = d.c && typeof d.c === 'object' ? d.c : {}, card = { nick: String(c.nick || '').slice(0, 24), el: String(c.el || '').slice(0, 8), lvl: c.lvl | 0 };
     if (!a.q || a.q.mode !== mode) ws.serializeAttachment({ ...a, q: { mode, at: Date.now(), card } });
     if (d.now) { const b = ws.deserializeAttachment(); ws.serializeAttachment({ ...b, q: { ...b.q, now: 1 } }); }
     const all = this.waiting(), l = all.filter((q) => q.mode === mode).slice(0, cap);

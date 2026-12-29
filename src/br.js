@@ -2,14 +2,14 @@
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'; import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { THREE, CHEAP, params, tune, setSeed, rng, rr, clamp, lerp, angLerp, angDiff, fx, fr, createRenderer, glow, view, Particles, audio, input, installInput } from './engine.js';
 import { EL, ELNAME, ELCOL, ELDEF, ELJUMP, SUPER, LEVELS, BEAST } from './elements.js';
 import { createFx } from './fx.js';
 import { openWorld, hasWorld, loadMap, WORLD, BIG, LAKES, H, resolve, solidAt, dyn, lootPts, SITES, ISL, ARENA, MAP_SPAN, WATER, stepAt } from './world.js';
 import { loadModels, lib } from './models.js';
 import { makeChar } from './chars.js';
-import { NEAR } from './nature.js';
+import { NEAR, U as NU } from './nature.js';
 import { makeBeast } from './beasts.js';
 import { paintMat } from './skinmat.js';
 import { renderSounds } from './sound.js';
@@ -56,7 +56,7 @@ function playNow() {
   if (!net.isLead()) return ui.note('O‘yinni guruh boshlig‘i boshlaydi', [], 3);
   if (mode === 'duel' && N.party.m.length !== 2) return ui.note('1v1 uchun guruhda aynan ikki kishi bo‘lishi kerak', [], 4);
   const busy = N.party.m.find((m) => m.pid !== P.code && (!net.online(m.pid) || N.links.get(m.pid).st === 'match')); if (busy) return ui.note(`${busy.nick} hali tayyor emas`, [], 3);
-  const o = { mode, map, ffa: !!N.party.pub, rules: A.rules, seed: 1 + (Math.random() * 2e9 | 0), bots: modeOf(mode).bots ?? (+params.get('bots') || tune.bots), players: N.party.m.map((m) => (m.pid === P.code ? net.me() : m)).map((m) => ({ pid: m.pid, nick: m.nick, el: m.el })), hostPid: P.code }; net.go(o); begin({ ...o, host: true });
+  const o = { mode, map, ffa: !!N.party.pub, rules: A.rules, seed: 1 + (Math.random() * 2e9 | 0), bots: modeOf(mode).bots ?? (+params.get('bots') || tune.bots), players: N.party.m.map((m) => (m.pid === P.code ? net.me() : m)).map((m) => ({ pid: m.pid, nick: m.nick, el: m.el })), hostPid: P.code, ranked: net.ranked() }; net.go(o); begin({ ...o, host: true });
 }
 // ------------------------------------------------------------------ state ----------------------------
 const S = { md: MODES[0], scene: 'loading', t: 0, matchT: 0, alive: 0, kills: 0, place: 0, over: false, overT: 0, won: false, shake: 0, ads: false, hitT: 0, bannerT: 0, toastT: 0, vig: 0, bigMap: false, sprintOn: false, pick: 'fire' };
@@ -140,7 +140,7 @@ function startMatch(o = {}) {
   const players = o.players || [{ pid: P.code, nick: P.nick, el: S.pick }], skip = !!o.skip, duel = o.mode === 'duel';
   setSeed(o.seed || +params.get('seed') || (params.has('manual') ? 7 : (Date.now() & 0x7fffffff)));
   clearMatch(); uid = 0; lootId = 0; world.setWeather(params.get('weather') || 'clear', true); if (md.map || (!duel && !field)) spawnLoot();
-  Object.assign(S, { mode: md.id, ffa: !!o.ffa, hard: !!(o.ffa || o.hard), net: players.length > 1, host: o.host !== false, matchT: 0, kills: 0, place: 0, over: false, won: false, overT: 0, shake: 0, vig: 0, freeze: 0, spec: null, specT: 0, saved: false, vic: false, seed: o.seed || 1, mark: null, hostPid: o.hostPid || P.code });
+  Object.assign(S, { ranked: o.ranked ?? net.ranked(), mode: md.id, ffa: !!o.ffa, hard: !!(o.ffa || o.hard), net: players.length > 1, host: o.host !== false, matchT: 0, kills: 0, place: 0, over: false, won: false, overT: 0, shake: 0, vig: 0, freeze: 0, spec: null, specT: 0, saved: false, vic: false, seed: o.seed || 1, mark: null, hostPid: o.hostPid || P.code });
   Z.x = Z.z = Z.sx = Z.sz = 0; Z.r = Z.sr = md.start || 620; Z.i = 0; Z.t = 0; Z.state = 'wait';
   if (md.id === 'fast' && !md.map) { const q = SITES[1 + (rng() * (SITES.length - 1) | 0)]; Z.x = Z.sx = q.x * 0.9; Z.z = Z.sz = q.z * 0.9; } if (field && md.map) Object.assign(Z, { tx: 0, tz: 0, r: md.map.zone, sr: md.map.zone, tr: md.map.zone }); else if (field) setField(md.id === 'team' ? 88 : 95); else if (!duel) nextZoneTarget();
   players.forEach((p, i) => {
@@ -735,7 +735,7 @@ function updatePlayer(dt) {
   const pow = P.creator ? AD : {}, speed = (u.crouch ? tune.crouch : sprint ? tune.sprint : S.ads ? tune.walk : tune.run) * (pow.fast ? 2.4 : 1);
   if (pow.power) { u.energy = 100; u.abCd = Math.min(u.abCd, 0); u.supCd = Math.min(u.supCd, 0); u.swCd = 0; u.tkCd.fill(0); } if (pow.fly) { u.vy = tune.gravity * dt + (input.held('Space') ? 11 : input.held('KeyC') ? -11 : 0); u.fallTop = u.y; if (input.held('Space')) u.onGround = false; }
   moveUnit(u, dt, wx, wz, speed, input.held('Space'));
-  if (firing || S.ads) u.face = C.yaw; else if (wx || wz) u.face = angLerp(u.face, Math.atan2(wx, wz), 1 - Math.exp(-14 * dt));
+  if (firing || S.ads || eyes()) u.face = C.yaw; else if (wx || wz) u.face = angLerp(u.face, Math.atan2(wx, wz), 1 - Math.exp(-14 * dt));
   u.aimT = firing || S.ads ? 0.6 : Math.max(0, (u.aimT || 0) - dt); if (u.aimT > 0) u.face = C.yaw; if (u.tk) u.face = u.tk.f;
   if (firing && u.fireCd <= 0) {
     const el = u.avatar > 0 ? EL[(S.shot = (S.shot || 0) + 1) % 4] : u.el, d = ELDEF[el], p = aimPoint(), m = muzzle(u, V3()), dir = p.sub(m);
@@ -1036,10 +1036,10 @@ function victory(dt) {
 function runUp(e, to, ms, make = (v) => String(v)) { const t0 = performance.now(), f = () => { const q = Math.min(1, (performance.now() - t0) / ms); e.textContent = make(Math.round(to * (1 - (1 - q) ** 3))); if (q < 1 && S.scene === 'over') requestAnimationFrame(f); else e.textContent = make(to); }; if (manual) e.textContent = make(to); else f(); }
 function showOver() {
   setScene('over'); $('hud').classList.add('fin'); $('vict').classList.remove('show'); const won = S.won, m = Math.floor(S.matchT / 60), s = String(Math.floor(S.matchT % 60)).padStart(2, '0'), solo = !['duel', 'team', 'wave'].includes(S.mode), o = $('over'); o.classList.toggle('won', !!won);
-  $('ovmode').textContent = S.md.name; $('ovh').textContent = won ? 'G‘ALABA!' : S.draw ? 'DURANG' : solo ? `#${S.place} O‘RIN` : 'YUTQAZDINGIZ';
+  $('ovmode').textContent = S.md.name + (WORLD === 'work' || S.mode === 'tut' ? '' : S.ranked ? ' · Ranked' : ' · Unranked'); $('ovh').textContent = won ? 'G‘ALABA!' : S.draw ? 'DURANG' : solo ? `#${S.place} O‘RIN` : 'YUTQAZDINGIZ';
   $('ovp').textContent = S.mode === 'duel' ? duelScore() : S.mode === 'team' ? `Ko‘klar ${F.sc[0]} : ${F.sc[1]} Qizillar` : S.mode === 'wave' ? (won ? 'Hamma to‘lqinga bardosh berdingiz' : `${F.n}-to‘lqingacha yetdingiz`) : won ? (me.team && !me.alive ? 'Jamoangiz oxirigacha tirik qoldi' : 'Oxirgi tirik jangchi siz') : `${units.length} jangchi ichida`;
   if (!S.saved) {
-    S.saved = true; const r = addMatch({ mode: S.mode, name: WORLD === 'work' ? S.md.name : '', wave: F.n, total: units.length, won, kills: S.kills, mons: me ? me.mkills : 0, place: S.place, time: S.matchT, avatars: S.avatars || 0 }); S.avatars = 0; net.refresh();
+    S.saved = true; const r = addMatch({ ranked: S.ranked, mode: S.mode, name: WORLD === 'work' ? S.md.name : '', wave: F.n, total: units.length, won, kills: S.kills, mons: me ? me.mkills : 0, place: S.place, time: S.matchT, avatars: S.avatars || 0 }); S.avatars = 0; net.refresh();
     $('ovxp').textContent = `+${r.xp} tajriba${r.up ? `   Yangi daraja: ${r.up}!` : ''}`; const g = $('ovgot'); g.textContent = ''; r.got.forEach((q, k) => { const d = ui.el('div', '', 'Yutuq: ' + q[1]); d.style.animationDelay = 1.3 + k * 0.18 + 's'; g.append(d); }); rankShow(r.rank);
   }
   const best = units.slice().sort((a, b) => b.kills - a.kills).slice(0, 5); $('ovtop').innerHTML = S.mode === 'duel' || S.mode === 'wave' ? '' : 'Eng kuchlilar: ' + best.map((u) => `<b>${u.name}</b> ${u.kills}`).join(' · ');
@@ -1060,12 +1060,20 @@ function winCamera(alpha, dt) {
   if (S.va === undefined) S.va = u.face - 0.55; S.va += dt * (S.scene === 'over' ? 0.1 : 0.42); const over = S.scene === 'over', r = over ? 3.7 : 4.3, dx = Math.sin(S.va), dz = Math.cos(S.va), side = over && innerWidth > 900 ? 1.15 : 0; let q = r; for (let t = 1; t <= r; t += 0.3) if (solidAt(x + dx * t, y + 1.4, z + dz * t)) { q = Math.max(1.6, t - 0.4); break; }
   camera.position.set(x + dx * q, Math.max(y + 1.15, H(x + dx * q, z + dz * q) + 0.45), z + dz * q); camera.lookAt(x - dz * side, y + (over ? 1.05 : 1.62), z + dx * side); camera.fov += (46 - camera.fov) * (1 - Math.exp(-6 * dt)); camera.updateProjectionMatrix(); return true;
 }
-function placeCamera(alpha, dt) {
+/** first person: only on foot and awake, everything else is seen from behind */
+const eyes = () => !!(P.set.fp && me && S.scene !== 'lobby' && !S.over && viewed() === me && me.alive && me.state === 'ground' && !me.nok && !me.swim && !me.gliding && !(me.avatar > 0) && !me.tk && !(me.ch.em && !me.ch.em.own) && S.mode !== 'tut');
+function placeCamera(alpha, dt) { NU.thin.value = eyes() ? 0 : 1;
   if (S.over && S.won && winCamera(alpha, dt)) return;
   const u = viewed(), x = lerp(u.ox, u.x, alpha), y = lerp(u.oy, u.y, alpha), z = lerp(u.oz, u.z, alpha);
   const kick = S.kick || 0, pitch = C.pitch + kick; S.kick = kick * Math.exp(-9 * dt);
   const d = new G.Vector3(Math.sin(C.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(C.yaw) * Math.cos(pitch)), right = new G.Vector3(-Math.cos(C.yaw), 0, Math.sin(C.yaw));
   const drop = u.state === 'drop', dist = drop ? 15 : !u.alive ? 8 : S.ads ? 2.1 : tune.camDist * (u.gliding || u.avatar > 0 ? 1.3 : 1), sh = drop ? 0 : S.ads ? 0.62 : 0.85;
+  if (eyes()) {
+    C.dist = 0.6; C.eye = lerp(C.eye || 1.66, u.crouch ? 1.2 : 1.66, 1 - Math.exp(-12 * dt)); const go = u.onGround ? Math.min(1, Math.hypot(u.vx, u.vz) / 7) : 0; C.step = (C.step || 0) + dt * (6 + go * 6);
+    camera.position.set(x + Math.sin(C.yaw) * 0.16, y + C.eye + Math.sin(C.step * 2) * 0.022 * go * P.set.shake, z + Math.cos(C.yaw) * 0.16).addScaledVector(right, Math.sin(C.step) * 0.016 * go * P.set.shake);
+    if (S.shake > 0.01 && P.set.shake > 0) { S.shake = Math.min(S.shake, P.set.shake); camera.position.x += fr(-1, 1) * S.shake * 0.06; camera.position.y += fr(-1, 1) * S.shake * 0.05; }
+    camera.lookAt(camera.position.x + d.x * 40, camera.position.y + d.y * 40, camera.position.z + d.z * 40); const f = S.ads ? 46 : tune.fov + 6 + (go > 0.98 && Math.hypot(u.vx, u.vz) > 8.5 ? 6 : 0); camera.fov += (f - camera.fov) * (1 - Math.exp(-10 * dt)); camera.updateProjectionMatrix(); return;
+  }
   C.dist += (dist - C.dist) * (1 - Math.exp(-10 * dt));
   const pivot = new G.Vector3(x, y + (u.nok ? 0.95 : u.crouch ? 1.25 : u.swim ? 1.75 : 1.68) + (drop ? 1.5 : 0), z).addScaledVector(right, sh);
   let back = C.dist;
@@ -1080,12 +1088,12 @@ function syncUnits(alpha, dt) {
   for (const u of units) {
     const x = lerp(u.ox, u.x, alpha), y = lerp(u.oy, u.y, alpha), z = lerp(u.oz, u.z, alpha);
     const dist = camera.position.distanceTo(u.ch.root.position);
-    u.ch.root.position.set(x, y, z); u.ch.root.rotation.y = angLerp(u.ch.root.rotation.y, u.face, 1 - Math.exp(-18 * dt));
+    const own = u.isPlayer && eyes(); if (own) { u.ch.root.rotation.y = u.face; C.arms = lerp(C.arms || 0, u.aimT > 0 || u.ch.mv ? 1 : 0, 1 - Math.exp(-14 * dt)); } const up = own ? C.arms : 0; /* the hands come into sight */ u.ch.root.position.set(x + Math.sin(u.face) * 0.12 * up, y + 0.24 * up, z + Math.cos(u.face) * 0.12 * up); u.ch.root.rotation.y = angLerp(u.ch.root.rotation.y, u.face, 1 - Math.exp(-18 * dt));
     u.ch.root.visible = (u.isPlayer || (dist < 240 && (dist < 9 || view.sees(x, y + 1, z, 2.6)))) && (u.alive || u.deadT < 6); u.ch.shade(u.isPlayer || dist < 42);
     if (u.comet) { u.comet.position.set(x, y + 1, z); u.comet.rotation.y = S.t * 3; u.comet.visible = true; }
     if (!u.ch.root.visible) continue;
     u.ch.setLod(!u.isPlayer && dist > 26); const slow = u.isPlayer || dist < 45 ? 1 : dist < 90 ? 2 : 4; if (slow > 1 && (u.id + S.frame) % slow) continue; // far bots animate less often
-    u.ch.update(dt * slow, { speed: Math.hypot(u.vx, u.vz), dir: angDiff(u.ch.root.rotation.y, Math.atan2(u.vx, u.vz)), air: !u.onGround && u.state !== 'drop', vy: u.vy, jumps: u.jumps, boost: u.boost || 0, el: u.avatar > 0 ? 'air' : u.el, glide: u.gliding, nok: !!u.nok, crouch: u.crouch, swim: u.swim && u.onGround, sw: u.sw, lite: !u.isPlayer && dist > 55, dead: !u.alive, t: S.t + u.id, avatar: u.avatar > 0, cast: u.nok ? 0 : u.aimT > 0 ? 0.6 : (!u.human && u.ai.foe && u.ai.seeT > 0.5 ? 0.6 : 0) });
+    u.ch.update(dt * slow, { speed: Math.hypot(u.vx, u.vz), dir: angDiff(u.ch.root.rotation.y, Math.atan2(u.vx, u.vz)), air: !u.onGround && u.state !== 'drop', vy: u.vy, jumps: u.jumps, boost: u.boost || 0, el: u.avatar > 0 ? 'air' : u.el, glide: u.gliding, nok: !!u.nok, crouch: u.crouch, swim: u.swim && u.onGround, sw: u.sw, lite: !u.isPlayer && dist > 55, dead: !u.alive, t: S.t + u.id, avatar: u.avatar > 0, cast: u.nok ? 0 : u.aimT > 0 ? 0.6 : (!u.human && u.ai.foe && u.ai.seeT > 0.5 ? 0.6 : 0) }); if (u.isPlayer) u.ch.noHead(own);
     const show = u.alive && u.state === 'ground' && dist < 20 && !u.swim, hot = show && (u.ch.cast > 0.2 || u.aimT > 0) ? 1 : show ? 0.4 : 0;
     if (show || u.hfx) u.ch.hands.forEach((h, i) => { // the element lives in the hands
       const el = u.avatar > 0 ? EL[i * 2 + ((S.t * 0.8 | 0) & 1)] : u.el; u.hfx = u.hfx || []; let g = u.hfx[i]; if (!g || g.userData.el !== el) { if (g) u.ch.root.remove(g); g = u.hfx[i] = handFx(el); g.userData.k = 0; u.ch.root.add(g); }
@@ -1116,13 +1124,18 @@ async function warm() {
 }
 /** High graphics only: flames, lightning and the sun shed light around them */
 let post = null;
+const RAYS = { uniforms: { tDiffuse: { value: null }, sp: { value: new G.Vector2() }, k: { value: 0 } }, vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 sp; uniform float k; varying vec2 v; /* light between the trees, then a calmer, deeper picture */
+    void main(){ vec3 c = texture2D(tDiffuse, v).rgb; if (k > .01) { vec2 d = (sp-v)*.096; float w = 1., s = 0.; vec2 p = v + d*fract(sin(dot(gl_FragCoord.xy, vec2(12.99,78.23)))*43758.5); for (int i = 0; i < 8; i++) { vec3 q = texture2D(tDiffuse, p).rgb; s += clamp(dot(q, vec3(.3,.5,.2))-.62, 0., 1.4)*w; w *= .88; p += d; } c += vec3(1.,.86,.58)*s*.085*k; }
+      float l = dot(c, vec3(.2126,.7152,.0722)); c = mix(vec3(l), c, .9); c = mix(c*vec3(.94,1.,1.04), c*vec3(1.05,1.01,.92), smoothstep(.04,.6,l)); vec2 e = v-.5; c *= 1.-dot(e,e)*.38; gl_FragColor = vec4(max(c, 0.), 1.); }` }, sunV = new G.Vector3();
 function glowOn(on) {
   if (!on) { if (post) { post.c.dispose(); post.t.dispose(); post = null; } return; } if (post || CHEAP) return;
-  const t = new G.WebGLRenderTarget(4, 4, { type: G.HalfFloatType, samples: 4 }), c = new EffectComposer(renderer, t), bl = new UnrealBloomPass(new G.Vector2(4, 4), 0.32, 0.55, 0.92); c.addPass(new RenderPass(scene, camera)); c.addPass(bl); c.addPass(new OutputPass()); post = { c, t, bl, w: 0, h: 0 };
+  const t = new G.WebGLRenderTarget(4, 4, { type: G.HalfFloatType, samples: 4 }), c = new EffectComposer(renderer, t), bl = new UnrealBloomPass(new G.Vector2(4, 4), 0.32, 0.55, 0.92); bl.materialHighPassFilter.fragmentShader = bl.materialHighPassFilter.fragmentShader.replace(/vec4 texel = texture2D\( ?tDiffuse, ?vUv ?\);/, 'vec4 texel = texture2D(tDiffuse, vUv); texel = any(isnan(texel)) || any(isinf(texel)) ? vec4(0.0) : clamp(texel, 0.0, 60.0);'); /* one broken pixel must not blacken the whole picture */ c.addPass(new RenderPass(scene, camera)); c.addPass(bl); const ray = new ShaderPass(RAYS); c.addPass(ray); c.addPass(new OutputPass()); t.samples = 0; /* the world is drawn into renderTarget2; only that one needs smooth edges */ post = { c, t, bl, ray, w: 0, h: 0 };
 }
 function paint() {
   if (!post) { fitView(); return renderer.render(scene, camera); }
-  const w = innerWidth, h = innerHeight; if (post.w !== w || post.h !== h) { post.w = w; post.h = h; post.c.setPixelRatio(renderer.getPixelRatio()); post.c.setSize(w, h); } renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h); post.c.render();
+  const w = innerWidth, h = innerHeight; if (post.w !== w || post.h !== h) { post.w = w; post.h = h; post.c.setPixelRatio(renderer.getPixelRatio()); post.c.setSize(w, h); } sunV.copy(camera.position).addScaledVector(world ? world.sunDir : sunV, 500).project(camera); const off = Math.max(Math.abs(sunV.x), Math.abs(sunV.y)); post.ray.uniforms.sp.value.set(sunV.x * 0.5 + 0.5, sunV.y * 0.5 + 0.5); post.ray.uniforms.k.value = sunV.z < 1 && world ? clamp(2.1 - off, 0, 1) * (1 - world.weather.storm) : 0;
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, w, h); post.c.readBuffer = post.c.renderTarget2; post.c.writeBuffer = post.c.renderTarget1; post.c.render();
 }
 function resize() {
   const w = innerWidth, h = innerHeight, pr = renderer.getPixelRatio(); if (canvas.width !== Math.floor(w * pr) || canvas.height !== Math.floor(h * pr)) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
@@ -1261,7 +1274,7 @@ function matchTags(alpha) {
 /** a hidden tab gets no frames; in a match with friends the game must go on, so a small timer drives it */
 function keepAlive() { try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),40)']))); w.onmessage = () => { if (!document.hidden || !S.net || !ready || manual) return; const now = performance.now(); let d = Math.min(0.5, (now - (last || now)) / 1000); last = now; while (d > 0) { step(STEP); d -= STEP; } }; } catch { /* then the match waits while the tab is hidden */ } }
 function applySet() {
-  const q = P.set.quality; CONFIG.fov.value = P.set.fov; CONFIG.volume.value = P.set.vol; audio.setVolume(); audio.musicVol = P.set.music; net.voiceVol(); $('fps').style.display = P.set.showFps ? 'block' : 'none'; if (CHEAP) return; SP.q = q === 'low' ? 0.45 : q === 'mid' ? 0.75 : 1; if (world) { world.sun.castShadow = q !== 'low'; world.grass.thick = q === 'low' ? 0.35 : q === 'mid' ? 0.7 : 1; } NEAR.value = q === 'low' ? 42 : q === 'mid' ? 58 : 70;
+  const q = P.set.quality; CONFIG.fov.value = P.set.fov; CONFIG.volume.value = P.set.vol; audio.setVolume(); audio.musicVol = P.set.music; net.voiceVol(); $('fps').style.display = P.set.showFps ? 'block' : 'none'; if (CHEAP) return; SP.q = q === 'low' ? 0.45 : q === 'mid' ? 0.75 : 1; if (world) { world.sun.castShadow = q !== 'low'; world.grass.thick = q === 'low' ? 0.4 : q === 'mid' ? 0.7 : 1; if (world.grass.under) world.grass.under.amount = q === 'low' ? 0.3 : q === 'mid' ? 0.65 : 1; } NEAR.value = q === 'low' ? 42 : q === 'mid' ? 58 : 70;
   const top = renderer.getPixelRatio(); if (q !== 'auto') drawSize(q === 'low' ? 0.6 / top : q === 'mid' ? 0.85 / top : 1); else { let k = 1; try { k = +localStorage.getItem('kometa-rs') || 1; } catch { /* private window */ } drawSize(k); } glowOn(q === 'high');
 }
 
@@ -1269,7 +1282,7 @@ function applySet() {
 const releaseNext = new Set();
 function step(dt) {
   if (!ready) return; S.t += dt; emoteKeys();
-  if (input.pressed('KeyV')) ui.toggleMic();
+  if (input.pressed('KeyV')) ui.toggleMic(); if (S.scene === 'play' && !$('emotes').classList.contains('show') && input.pressed('KeyX')) { P.set.fp = !P.set.fp; save(); toast(P.set.fp ? 'Kamera: 1-litso' : 'Kamera: 3-litso', '#fff'); }
   if (input.pressed('KeyL')) { audio.setMuted(!audio.muted); $('mute').classList.toggle('off', audio.muted); }
   audio.music(dt, S.scene === 'lobby' || S.scene === 'loading'); if (input.pressed('KeyK')) $('keys').classList.toggle('show'); ambience(dt);
   if (S.scene === 'lobby') {
@@ -1366,7 +1379,7 @@ window.game = {
   A.busy = () => S.scene !== 'lobby' && S.scene !== 'loading'; initCreator({ edit: (m) => openEditor(m), choose: (m) => { S.map = m; S.lobbyMode = 'map'; net.setMode('map'); ui.draw(); } });
   setupTouch(); S.pick = EL.includes(P.el) ? P.el : 'fire';
   ui.init({ quiet: params.has('manual') || params.has('scene') || params.has('quiet'), play: () => playNow(), alone: (mode) => { if (ready && S.scene === 'lobby' && !N.party) begin({ mode, hard: true }); }, mode: () => S.lobbyMode || 'br', map: () => S.map, setMode: (m) => { S.lobbyMode = m; }, account: () => { applySet(); if (S.scene === 'lobby') pick(EL.includes(P.el) ? P.el : 'fire'); }, tutorial, first: () => tutorial(), emotes: () => emotePanel(), inMatch: () => S.scene !== 'lobby', toLobby: () => { leaveEdit(); if (S.scene !== 'lobby') toLobby(); }, sound: (n) => audio.play(n, { vol: 0.35 }), apply: applySet, unlock: () => { input.hadLock = false; input.down.clear(); }, lock: () => { if (S.scene === 'play' && canvas.requestPointerLock && !isTouch) { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* a click will do it */ } } },
-    net: { go: (o) => { leaveEdit(); if (S.scene !== 'lobby') toLobby(); begin({ mode: modeOf(o.mode).id, map: o.map ? cleanMap(o.map) : null, rules: cleanRules(o.rules), seed: o.seed >>> 0 || 1, bots: clamp(o.bots | 0, 0, 100), ffa: !!o.ffa, players: o.players.slice(0, 8).map((q) => ({ pid: String(q.pid), nick: cleanName(q.nick) || 'Jangchi', el: EL.includes(q.el) ? q.el : 'fire' })), host: false, hostPid: String(o.hostPid) }); }, start: () => playNow(), game: (c, d) => { if (d.k === 'le') { const q = mates.get(c); if (q && EMOTES[d.n]) q.ch.emote(d.n); } else heard(c, d); }, left: leftMatch } });
+    net: { go: (o) => { leaveEdit(); if (S.scene !== 'lobby') toLobby(); begin({ mode: modeOf(o.mode).id, map: o.map ? cleanMap(o.map) : null, rules: cleanRules(o.rules), seed: o.seed >>> 0 || 1, bots: clamp(o.bots | 0, 0, 100), ffa: !!o.ffa, ranked: o.ranked !== false, players: o.players.slice(0, 8).map((q) => ({ pid: String(q.pid), nick: cleanName(q.nick) || 'Jangchi', el: EL.includes(q.el) ? q.el : 'fire' })), host: false, hostPid: String(o.hostPid) }); }, start: () => playNow(), game: (c, d) => { if (d.k === 'le') { const q = mates.get(c); if (q && EMOTES[d.n]) q.ch.emote(d.n); } else heard(c, d); }, left: leftMatch } });
   applySet(); keepAlive();
   ready = true; if (!manual || params.has('faces')) portraits(); toLobby(); pick(EL.includes(params.get('el')) ? params.get('el') : S.pick);
   if (params.get('scene') === 'play') { begin({ skip: params.get('skipdrop') === '1', mode: params.get('mode') || 'br' }); }

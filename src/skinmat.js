@@ -30,7 +30,7 @@ export function paintMat(unit = 1, o = {}) {
         if (fade > 0.) { vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1), H = dh * (dk < .15 ? .00022 : dk < .4 ? .0006 : dk < .65 ? .0005 : dk < .9 ? .0005 : .0007); vec3 g = sign(det)*(dFdx(H)*r1 + dFdy(H)*r2); normal = normalize(abs(det)*normal - g); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += vColor.rgb*vColor.rgb*(hc ? 0. : vPbr.w)*uGlow + uFlash*vec3(1.,.25,.15);
-        if (dk < .15) { float fr = pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.); totalEmissiveRadiance += diffuseColor.rgb*vec3(.3,.09,.05)*fr; }
+        if (dk < .15) { float fr = pow(max(0., 1. - abs(dot(normalize(vViewPosition), normal))), 3.); totalEmissiveRadiance += diffuseColor.rgb*vec3(.3,.09,.05)*fr; }
         #if NUM_DIR_LIGHTS > 0
         { vec3 Ld = directionalLights[0].direction, Lc = directionalLights[0].color; float nl = dot(normal, Ld);
           if (dk < .15) totalEmissiveRadiance += diffuseColor.rgb*Lc*vec3(.13,.035,.018)*smoothstep(-.45, .1, nl)*smoothstep(.55, .05, nl)*.32; // light bleeding through skin at the edge of shade
