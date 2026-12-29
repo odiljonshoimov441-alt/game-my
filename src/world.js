@@ -96,6 +96,7 @@ const key = (i, j) => i * 100003 + j;
 function addCollider(c) {
   const x0 = Math.floor(c.x0 / CELL), x1 = Math.floor(c.x1 / CELL), z0 = Math.floor(c.z0 / CELL), z1 = Math.floor(c.z1 / CELL);
   for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const k = key(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(c); }
+  return c;
 }
 const circ = (x, z, r, top) => addCollider({ t: 0, x, z, r, top, x0: x - r, x1: x + r, z0: z - r, z1: z + r });
 const aabb = (x0, x1, z0, z1, top) => addCollider({ t: 1, x0, x1, z0, z1, top });
@@ -218,7 +219,7 @@ function buildWorld(scene, renderer) {
     if (!big && wr() < 0.5) trims.push(box(0.8, 2.2, 0.8, cx + hx * 0.4, top + 1.6, cz - hz * 0.3, 0x7a6a5a, 0.05));
     // loot inside + crates outside
     lootPts.push({ x: cx + (wr() - 0.5) * (w - 3), z: cz + (wr() - 0.5) * (d - 3) }); if (big || wr() < 0.4) lootPts.push({ x: cx + (wr() - 0.5) * (w - 3), z: cz + (wr() - 0.5) * (d - 3) });
-    for (let k = 0; k < 2 && wr() < 0.7; k++) { const a = wr() * 6.28, rx = cx + Math.cos(a) * (hx + 2.2), rz = cz + Math.sin(a) * (hz + 2.2); crates.push({ x: rx, z: rz, y: H(rx, rz), s: 0.8 + wr() * 0.5, r: wr() * 3 }); circ(rx, rz, 0.65, H(rx, rz) + 1.2); }
+    for (let k = 0; k < 2 && wr() < 0.7; k++) { const a = wr() * 6.28, rx = cx + Math.cos(a) * (hx + 2.2), rz = cz + Math.sin(a) * (hz + 2.2); crates.push({ x: rx, z: rz, y: H(rx, rz), s: 0.8 + wr() * 0.5, r: wr() * 3 }); crates[crates.length - 1].col = circ(rx, rz, 0.65, H(rx, rz) + 1.2); }
   }
   const mats = [surface('plaster', 0.3, 0.05), surface('tile', 0.42, 0.09, { flatShading: true, roughness: 0.8 }), surface('wood', 0.55, 0.03, { roughness: 0.75 }), surface('wood', 0.35, 0.03), surface('stone', 0.45, 0.08), new G.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, metalness: 0.2, envMapIntensity: 1.3 })];
   const mk = (list, mat) => { if (!list.length) return; const m = new G.Mesh(mergeGeometries(list), mat); m.castShadow = m.receiveShadow = !CHEAP; into.add(m); return m; };
@@ -248,7 +249,9 @@ function buildWorld(scene, renderer) {
   }
 
   // ---- crates
-  const putCrates = () => { if (!crates.length) return; const cm = new G.InstancedMesh(mergeGeometries([box(0.94, 0.94, 0.94, 0, 0, 0, 0xa8834f, 0), ...[-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [box(1, 0.12, 0.12, 0, a * 0.45, b * 0.45, 0x7d5c36, 0), box(0.12, 1, 0.12, a * 0.45, 0, b * 0.45, 0x7d5c36, 0), box(0.12, 0.12, 1, a * 0.45, b * 0.45, 0, 0x7d5c36, 0)]))]), surface('wood', 0.8, 0.03, { roughness: 0.8 }), crates.length); const m4 = new G.Matrix4(), q = new G.Quaternion(), e = new G.Euler(); crates.forEach((c, i) => { e.set(0, c.r, 0); q.setFromEuler(e); m4.compose(new G.Vector3(c.x, c.y + c.s * 0.5, c.z), q, new G.Vector3(c.s, c.s, c.s)); cm.setMatrixAt(i, m4); }); cm.castShadow = !CHEAP; cm.receiveShadow = !CHEAP; splitCrowd(cm, 90, into); };
+  let crateSet = null; const putCrates = () => { crateSet = null; if (!crates.length) return; const cm = new G.InstancedMesh(mergeGeometries([box(0.94, 0.94, 0.94, 0, 0, 0, 0xa8834f, 0), ...[-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [box(1, 0.12, 0.12, 0, a * 0.45, b * 0.45, 0x7d5c36, 0), box(0.12, 1, 0.12, a * 0.45, 0, b * 0.45, 0x7d5c36, 0), box(0.12, 0.12, 1, a * 0.45, b * 0.45, 0, 0x7d5c36, 0)]))]), surface('wood', 0.8, 0.03, { roughness: 0.8 }), crates.length); const m4 = new G.Matrix4(), q = new G.Quaternion(), e = new G.Euler(); crates.forEach((c, i) => { e.set(0, c.r, 0); q.setFromEuler(e); m4.compose(new G.Vector3(c.x, c.y + c.s * 0.5, c.z), q, new G.Vector3(c.s, c.s, c.s)); cm.setMatrixAt(i, m4); }); cm.castShadow = !CHEAP; cm.receiveShadow = !CHEAP; cm.computeBoundingSphere(); into.add(cm); const all = crates; all.forEach((c) => { c.top = c.col.top; c.hp = 3; });
+    /* crates can be broken; at the start of a match they are whole again */ const show = (i, on) => { cm.getMatrixAt(i, m4); if (on) { const c = all[i]; e.set(0, c.r, 0); q.setFromEuler(e); m4.compose(new G.Vector3(c.x, c.y + c.s * 0.5, c.z), q, new G.Vector3(c.s, c.s, c.s)); } else m4.makeScale(0, 0, 0); cm.setMatrixAt(i, m4); cm.instanceMatrix.needsUpdate = true; };
+    crateSet = { list: all, smash: (i) => { const c = all[i]; if (!c || c.gone) return null; c.gone = true; c.col.top = -1e9; show(i, false); return c; }, mend: () => all.forEach((c, i) => { c.hp = 3; if (c.gone) { c.gone = false; c.col.top = c.top; show(i, true); } }) }; };
   putCrates();
 
   // ---- trees (two instanced kinds) and rocks
@@ -318,15 +321,15 @@ function buildWorld(scene, renderer) {
         else if (n === 'tower') { blocks.push(cyl(2.6, 3, 13, 20, x, y + 5.5, z, 0xb4ab9b, 0.07), cyl(3.4, 2.7, 1, 20, x, y + 12.2, z, 0xa39c90)); for (let k = 0; k < 8; k++) { const a = k * 0.785; blocks.push(box(1, 1.1, 1, x + Math.cos(a) * 2.9, y + 13.2, z + Math.sin(a) * 2.9, 0xaaa294, 0.05, -a)); } circ(x, z, 3, y + 13); }
         else if (n === 'column') { blocks.push(cyl(0.8, 0.95, 7, 20, x, y + 3, z, 0xc4bcab, 0.08), cyl(1.25, 1.35, 0.6, 20, x, y + 0.2, z, 0xaaa294), cyl(1.2, 0.9, 0.5, 20, x, y + 6.7, z, 0xaaa294)); circ(x, z, 1, y + 7); }
         else if (n === 'torch') { const e = EL[r]; blocks.push(cyl(0.6, 0.85, 1.9, 20, x, y + 0.6, z, 0x6e675d), cyl(0.85, 0.65, 0.3, 20, x, y + 1.6, z, 0x544d45)); circ(x, z, 0.9, y + 1.7); flames.push({ x, y: y + 1.8, z, el: e }); }
-        else if (n === 'crate') { const q = 1.1 + wr() * 0.3; crates.push({ x, z, y, s: q, r: r * 0.785 }); circ(x, z, 0.8, y + q); }
+        else if (n === 'crate') { const q = 1.1 + wr() * 0.3; crates.push({ x, z, y, s: q, r: r * 0.785, col: circ(x, z, 0.8, y + q) }); }
         else if (n === 'rock' || n === 'cliff') stones.push({ x, y, z, s: n === 'rock' ? 1.4 + wr() * 0.6 : 4 + wr(), r: r * 1.57 + wr() * 0.5 });
         else if (n in TK) { const t = { x, y: y - 0.05, z, s: 0.85 + wr() * 0.5, r: wr() * 6.28, k: n === 'birch' ? 2 : TK[n] + (wr() < 0.5 ? 1 : 0) }; wood.push(t); circ(x, z, 0.32 * t.s, y + 6); }
         else if (n in GOOD) lootPts.push({ x, z, k: n });
       }
-      flush(); mk(blocks, stoneMat); putCrates(); putRocks(stones); forest.set(wood); into = root;
+      flush(); mk(blocks, stoneMat); putCrates(); world.crates = crateSet; putRocks(stones); forest.set(wood); into = root;
     };
   }
-  return world;
+  world.crates = crateSet; return world;
 }
 function renderMapImage(size = 256) {
   const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'), im = g.createImageData(size, size), span = ISL * 2.2;

@@ -1,5 +1,5 @@
 // Elements: Battle - the game server: where it is, and the player's saved account.
-import { P, pack, adopt, forget, onSave, save, cleanKey } from './profile.js';
+import { P, pack, adopt, forget, onSave, save, cleanKey, cleanName } from './profile.js';
 import { useRules, cleanRules, cleanMap, drafts, keepDraft, dropDraft, draftTimes, onDraft } from './maps.js';
 import { params } from './engine.js';
 /** base: address of the server, '' while unknown. google: client id for Google sign-in. */
@@ -14,7 +14,12 @@ export function find() {
 async function api(path, body) { if (!(await find())) return { err: 'yo‘q' }; try { const r = await fetch(A.base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(12000) }); return await r.json(); } catch { return { err: 'aloqa' }; } }
 let t = 0, dirty = false;
 /** sends the player's record to the server, a little after the last change */
-export async function push() { clearTimeout(t); dirty = false; if (params.get('net') === '0') return; const r = await api('/api/save', { uid: P.code, key: P.key, profile: pack() }); if (r.err && r.err !== 'kalit') dirty = true; }
+export async function push() { clearTimeout(t); dirty = false; if (params.get('net') === '0') return; const uid = P.code, r = await api('/api/save', { uid, key: P.key, profile: pack() }); if (r.err && r.err !== 'kalit') dirty = true; if (r.ok && uid === P.code) heardSave(r); }
+/** what the server says back: whether this player is a Conqueror, and that a nickname already belongs to somebody else */
+let nickLost = () => {}; export const onNickLost = (f) => { nickLost = f; };
+function heardSave(r) { if (P.conq !== !!r.conq) { P.conq = !!r.conq; save(true); } if (r.taken && r.taken === P.nick && !P.creator) { P.nick = cleanName(r.nick); save(true); nickLost(r.taken, cleanName(r.free)); } }
+/** asks for a nickname; { ok } or { err, free }. Without a server the name is taken for now and checked at the next save */
+export async function askNick(nick) { if (P.creator && nick.toLowerCase() === CREATOR_NICK) return { ok: 1 }; const r = await api('/api/nick', { uid: P.code, key: P.key, nick }); return r.err === 'band' ? { err: 'Bunday nik mavjud', free: cleanName(r.free) } : { ok: 1 }; }
 onSave(() => { dirty = true; clearTimeout(t); t = setTimeout(push, 2500); });
 setInterval(() => { if (dirty && A.base) push(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.hidden && dirty && A.base) push(); });

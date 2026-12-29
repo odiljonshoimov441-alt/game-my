@@ -6,9 +6,12 @@
 // The database lives in the Durable Object, not in the files of the site: a new version of the game never touches it. When this file changes:
 //  only ADD tables or columns (CREATE TABLE IF NOT EXISTS), never drop or rename them, and never rename the class Hub, the object 'hub' or the project.
 import { DurableObject } from 'cloudflare:workers';
+import { upRank, season, seasonStart, ACE, CONQ, RV } from '../src/rank.js';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST, GET, OPTIONS' };
 const AB = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', rnd = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (v) => AB[v % AB.length]).join('');
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'content-type': 'application/json', 'cache-control': 'no-store' } });
+/** the form of a nickname that must be unique */
+const LIKE = { а: 'a', в: 'b', е: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', у: 'y', х: 'x', і: 'i', ё: 'e' }, nickKey = (s) => { const t = String(s ?? '').normalize('NFKC').toLowerCase(), q = t.replace(/[\s‘’ʻʼ´_.\-\u200b-\u200f\u2060\ufeff]/g, '').replace(/[авекмнорстухіё]/g, (c) => LIKE[c]); return (q || t.trim()).slice(0, 24); };
 const isUid = (s) => typeof s === 'string' && /^[A-Z0-9]{8}$/.test(s), isKey = (s) => typeof s === 'string' && /^[A-Z0-9]{20}$/.test(s), isRoom = (s) => typeof s === 'string' && /^[A-Z0-9]{6}$/.test(s);
 const hash = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('elements:' + s))), (b) => b.toString(16).padStart(2, '0')).join('');
 // The creator's code itself is written nowhere: only this fingerprint, from which the code cannot be worked out. 16 random signs.
@@ -42,6 +45,7 @@ export default {
     let d; try { d = JSON.parse(text); } catch { return json({ err: 'xato' }, 400); }
     try {
       if (path === '/api/save') return json(await hub.save(d.uid, d.key, d.profile));
+      if (path === '/api/nick') return json(await hub.nick(d.uid, d.key, d.nick));
       if (path === '/api/games') return json(await hub.games(d.uid, d.key, d.before));
       if (path === '/api/top') return json(await hub.top(d.uid, d.key));
       if (path === '/api/export') return json(await hub.takeOut(d.code, d.kind, d.after));
@@ -66,23 +70,45 @@ export default {
 export class Hub extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env); this.sql = ctx.storage.sql;
-    this.sql.exec('CREATE TABLE IF NOT EXISTS acc (uid TEXT PRIMARY KEY, profile TEXT, at INTEGER); CREATE TABLE IF NOT EXISTS keys (h TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS goog (sub TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS creators (uid TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS maps (id TEXT PRIMARY KEY, uid TEXT, name TEXT, rule TEXT, pub INTEGER, n INTEGER, at INTEGER, data TEXT); CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT); CREATE TABLE IF NOT EXISTS pics (id TEXT PRIMARY KEY, at INTEGER, data BLOB); CREATE TABLE IF NOT EXISTS moved (old TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS ranks (uid TEXT PRIMARY KEY, nick TEXT, rp INTEGER, at INTEGER); CREATE INDEX IF NOT EXISTS ranks_rp ON ranks (rp DESC); CREATE TABLE IF NOT EXISTS games (uid TEXT, at INTEGER, data TEXT, PRIMARY KEY (uid, at)) WITHOUT ROWID; CREATE TABLE IF NOT EXISTS drafts (uid TEXT, k TEXT, at INTEGER, data TEXT, PRIMARY KEY (uid, k)) WITHOUT ROWID;');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS acc (uid TEXT PRIMARY KEY, profile TEXT, at INTEGER); CREATE TABLE IF NOT EXISTS keys (h TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS goog (sub TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS creators (uid TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS maps (id TEXT PRIMARY KEY, uid TEXT, name TEXT, rule TEXT, pub INTEGER, n INTEGER, at INTEGER, data TEXT); CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT); CREATE TABLE IF NOT EXISTS pics (id TEXT PRIMARY KEY, at INTEGER, data BLOB); CREATE TABLE IF NOT EXISTS moved (old TEXT PRIMARY KEY, uid TEXT); CREATE TABLE IF NOT EXISTS ranks (uid TEXT PRIMARY KEY, nick TEXT, rp INTEGER, at INTEGER); CREATE INDEX IF NOT EXISTS ranks_rp ON ranks (rp DESC); CREATE TABLE IF NOT EXISTS nicks (k TEXT PRIMARY KEY, uid TEXT, at INTEGER); CREATE INDEX IF NOT EXISTS nicks_uid ON nicks (uid); CREATE TABLE IF NOT EXISTS games (uid TEXT, at INTEGER, data TEXT, PRIMARY KEY (uid, at)) WITHOUT ROWID; CREATE TABLE IF NOT EXISTS drafts (uid TEXT, k TEXT, at INTEGER, data TEXT, PRIMARY KEY (uid, k)) WITHOUT ROWID;');
+    this.renew();
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     this.on = new Map(); this.rooms = new Map(); // uid -> socket, lobby code -> uid; rebuilt after a nap
     for (const ws of ctx.getWebSockets()) { const a = ws.deserializeAttachment(); if (a && a.uid) { this.on.set(a.uid, ws); if (a.room) this.rooms.set(a.room, a.uid); } }
   }
+  /** once, for a database from before unique nicknames and the new ranks: the older account keeps a shared nickname, points are counted the new way */
+  renew() {
+    if (this.one("SELECT v FROM kv WHERE k = 'renew2'")) return; const done = new Set();
+    this.sql.exec('SELECT keys.uid AS uid, acc.profile AS profile FROM keys JOIN acc ON acc.uid = keys.uid ORDER BY keys.rowid').toArray().forEach((r) => {
+      if (done.has(r.uid)) return; done.add(r.uid); let p; try { p = JSON.parse(r.profile); } catch { return; } const k = nickKey(p.nick); if (k && (k !== nickKey(CREATOR_NICK) || this.isCreator(r.uid))) this.sql.exec('INSERT OR IGNORE INTO nicks VALUES (?, ?, ?)', k, r.uid, Date.now()); this.place(r.uid);
+    }); this.sql.exec("INSERT OR REPLACE INTO kv VALUES ('renew2', '1')");
+  }
+  // ---- nicknames: one player, one name. Capitals, spaces and look-alike letters make no difference.
+  nickOf(k) { const r = this.one('SELECT uid FROM nicks WHERE k = ?', k); return r ? r.uid : ''; }
+  /** takes a nickname for a player and gives back the old one; false when somebody else has it */
+  takeNick(uid, nick) {
+    const k = nickKey(nick); if (!k || (k === nickKey(CREATOR_NICK) && !this.isCreator(uid))) return false; const o = this.nickOf(k); if (o && o !== uid) return false;
+    if (!o) { this.sql.exec('DELETE FROM nicks WHERE uid = ?', uid); this.sql.exec('INSERT INTO nicks VALUES (?, ?, ?)', k, uid, Date.now()); } return true;
+  }
+  freeNick(nick) { const b = String(nick).trim().slice(0, 13); for (let i = 0; i < 40; i++) { const n = b + (i < 20 ? 10 + Math.floor(Math.random() * 90) : 100 + Math.floor(Math.random() * 900)); if (!this.nickOf(nickKey(n))) return n; } return ''; }
+  async nick(uid, key, nick) { nick = String(nick || '').trim().slice(0, 16); if (nick.length < 2) return { err: 'xato' }; if (!(await this.claim(uid, key))) return { err: 'kalit' }; return this.takeNick(uid, nick) ? { ok: 1 } : { err: 'band', free: this.freeNick(nick) }; }
   one(q, ...a) { return this.sql.exec(q, ...a).toArray()[0]; }
   // ---- accounts. Only a hash of the key is kept, so the list is useless to a thief.
   async owns(uid, key) { if (!isUid(uid) || !isKey(key)) return false; const r = this.one('SELECT uid FROM keys WHERE h = ?', await hash(key)); return !!r && r.uid === uid; }
   /** the first computer that shows a UID owns it */
   async claim(uid, key) { if (!isUid(uid) || !isKey(key)) return false; const h = await hash(key), r = this.one('SELECT uid FROM keys WHERE h = ?', h); if (r) return r.uid === uid; if (this.one('SELECT uid FROM keys WHERE uid = ?', uid)) return false; this.sql.exec('INSERT INTO keys VALUES (?, ?)', h, uid); return true; }
   async save(uid, key, profile) { if (!(await this.claim(uid, key))) return { err: 'kalit' }; if (!profile || typeof profile !== 'object') return { err: 'xato' }; const { log, ...p } = profile; this.addGames(uid, log);
-    const a = this.one('SELECT profile FROM acc WHERE uid = ?', uid); this.sql.exec('INSERT OR REPLACE INTO acc VALUES (?, ?, ?)', uid, JSON.stringify(a ? this.merge(JSON.parse(a.profile), p) : p), Date.now()); this.place(uid); return { ok: 1 }; }
+    const a = this.one('SELECT profile FROM acc WHERE uid = ?', uid), was = a ? JSON.parse(a.profile) : null, o = was ? this.merge(was, p) : upRank(p); let taken = '', free = '';
+    if (o.nick && !this.takeNick(uid, o.nick)) { taken = String(o.nick).slice(0, 16); free = this.freeNick(taken); o.nick = was && was.nick && nickKey(was.nick) !== nickKey(taken) && this.takeNick(uid, was.nick) ? was.nick : ''; }
+    this.sql.exec('INSERT OR REPLACE INTO acc VALUES (?, ?, ?)', uid, JSON.stringify(o), Date.now()); this.place(uid); return { ok: 1, conq: this.isConq(uid, o.rp) ? 1 : 0, ...(taken ? { taken, free, nick: o.nick } : {}) }; }
+  isConq(uid, rp) { return rp >= ACE && this.sql.exec('SELECT uid FROM ranks WHERE at >= ? ORDER BY rp DESC, at LIMIT ?', seasonStart(season()), CONQ).toArray().some((r) => r.uid === uid); }
   /** the list of the best is a small table of its own; it is written only when something in it changed */
-  place(uid) { const p = this.profile(uid); if (!p || !p.rp) return; const rp = Math.max(0, Math.min(99999, Math.round(+p.rp) || 0)), nick = String(p.nick || '').slice(0, 16), l = this.one('SELECT nick, rp FROM ranks WHERE uid = ?', uid); if (!l || l.rp !== rp || l.nick !== nick) this.sql.exec('INSERT OR REPLACE INTO ranks VALUES (?, ?, ?, ?)', uid, nick, rp, Date.now()); }
-  async top(uid, key) { const l = this.sql.exec('SELECT uid, nick, rp FROM ranks ORDER BY rp DESC, at LIMIT 100').toArray(), me = (await this.owns(uid, key)) ? this.one('SELECT rp FROM ranks WHERE uid = ?', uid) : null; return { list: l.map((r) => ({ nick: r.nick, rp: r.rp, me: me && r.uid === uid ? 1 : 0 })), n: this.one('SELECT COUNT(*) AS n FROM ranks').n, my: me ? this.one('SELECT COUNT(*) AS n FROM ranks WHERE rp > ?', me.rp).n + 1 : 0 }; }
+  place(uid) { const p = this.profile(uid); if (!p) return; const rp = upRank(p).rp, nick = String(p.nick || '').slice(0, 16), l = this.one('SELECT nick, rp, at FROM ranks WHERE uid = ?', uid); if (l ? l.rp !== rp || l.nick !== nick || l.at < seasonStart(season()) : rp > 0) this.sql.exec('INSERT OR REPLACE INTO ranks VALUES (?, ?, ?, ?)', uid, nick, rp, Date.now()); }
+  async top(uid, key) { const from = seasonStart(season()), l = this.sql.exec('SELECT uid, nick, rp FROM ranks WHERE at >= ? ORDER BY rp DESC, at LIMIT 100', from).toArray(), me = (await this.owns(uid, key)) ? this.one('SELECT rp FROM ranks WHERE uid = ? AND at >= ?', uid, from) : null; return { list: l.map((r, i) => ({ nick: r.nick, rp: r.rp, c: r.rp >= ACE && i < CONQ ? 1 : 0, me: me && r.uid === uid ? 1 : 0 })), n: this.one('SELECT COUNT(*) AS n FROM ranks WHERE at >= ?', from).n, my: me ? this.one('SELECT COUNT(*) AS n FROM ranks WHERE at >= ? AND rp > ?', from, me.rp).n + 1 : 0 }; }
   /** two records of one player: names and settings of the later one; what was earned only ever grows, so an old page or an old copy of the game cannot wipe it */
   merge(old, now) {
+    // a page opened before the new ranks counts points the old way: once the account is counted the new way, its points are left out
+    if (old.rv === RV && now.rv !== RV) now = { ...now, rp: old.rp, rpBest: old.rpBest, rv: RV, sn: old.sn, shield: old.shield, last: old.last }; old = upRank({ ...old }); now = upRank({ ...now });
     const o = (now.at || 0) >= (old.at || 0) ? { ...old, ...now } : { ...now, ...old }, top = (a, b) => Math.max(+a || 0, +b || 0), s = {}; for (const k of Object.keys({ ...old.stats, ...now.stats }).slice(0, 60)) s[k] = top((old.stats || {})[k], (now.stats || {})[k]);
     return { ...o, xp: top(old.xp, now.xp), rpBest: top(old.rpBest, now.rpBest), at: top(old.at, now.at), stats: s, done: [...new Set([...(Array.isArray(old.done) ? old.done : []), ...(Array.isArray(now.done) ? now.done : [])])].slice(0, 200) };
   }
