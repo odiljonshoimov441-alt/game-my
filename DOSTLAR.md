@@ -18,7 +18,7 @@ Rejimni tanlab, "ONLAYN O'YNASH"ni bosing. O'yin shu rejimni kutayotgan boshqa o
 3. Yoki do'stingiz kodni yozib, "Kirish"ni bosadi.
 4. Rejimni guruh boshlig'i tanlaydi va o'yinni boshlaydi. 4 kishigacha, "1 ga 1"da aynan 2 kishi.
 
-Chat: Enter. Mikrofon: V. Joyni belgilash: G. Harakatlar: T.
+Chat: Enter. Mikrofon: V. Joyni belgilash: G. Harakatlar: T. Yaqin jang usullari: F, H, N. Hamma tugmalar ro'yxati: K. Ovozni o'chirish: L.
 
 ## Eski hisobga qaytish
 - Profil ichida "Hisob kaliti" bor. Uni saqlab qo'ying. Boshqa kompyuterda shu kalitni yozib, "Hisobni ochish"ni bosasiz.
@@ -30,7 +30,7 @@ Profil oynasida "Hisobdan chiqish"ni bosing. Avval kalitdan nusxa oling: Google 
 
 ## Google'ni yoqish
 1. https://console.cloud.google.com da loyiha oching va "OAuth client ID" yarating, turi "Web application".
-2. "Authorized JavaScript origins" ga `https://game-my.odiljonshoimov441.workers.dev` deb yozing, oxirida / belgisi bo'lmasin.
+2. "Authorized JavaScript origins" ga `https://game-my.uzzheroes-battle.workers.dev` deb yozing, oxirida / belgisi bo'lmasin.
 3. Olingan Client ID ni `wrangler.jsonc` dagi `GOOGLE_ID` qo'shtirnog'i ichiga yozing va push qiling.
 
 Client ID maxfiy emas. "Client secret" kerak emas, uni hech kimga bermang.

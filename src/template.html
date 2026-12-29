@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>KOMETA: Unsurlar jangi</title>
-<meta name="claude:search" content="KOMETA: Unsurlar jangi (KOMETA: Battle of the Elements) is a 3D third-person battle royale where fighters bend Fire, Water, Earth and Air. Drop in a comet, loot an island, outlast bots inside a shrinking zone, and unleash Avatar mode. Mobile-shooter style HUD with touch and keyboard controls.">
+<title>UZ Heroes Battle: Unsurlar jangi</title>
+<meta name="claude:search" content="UZ Heroes Battle: Unsurlar jangi (UZ Heroes Battle: Battle of the Elements) is a 3D third-person battle royale where fighters bend Fire, Water, Earth and Air. Drop in a comet, loot an island, outlast bots inside a shrinking zone, and unleash Avatar mode. Mobile-shooter style HUD with touch and keyboard controls.">
 <!-- PROTOTYPE - NOT FOR PRODUCTION | Question: is a bending battle royale fun for one full match? | Date: @DATE@ -->
 <style>
 :root{color-scheme:dark}
@@ -52,6 +52,7 @@ html,body{height:100%;overflow:hidden;background:#0d1520;color:#fff;font-family:
 #keys{position:fixed;inset:0;display:none;place-items:center;background:rgba(5,10,18,.62);z-index:8}#keys.show{display:grid}#keys>div{padding:22px 30px;background:rgba(10,16,26,.92);border:1px solid #fff3;border-radius:14px;max-width:min(760px,94vw);max-height:92vh;overflow:auto}#keys h3{font-size:22px;margin-bottom:12px}#keys dl{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:9px 14px;font-size:15px;align-items:center}#keys dt{font-weight:800;color:#ffd24a;white-space:nowrap}#keys p{margin-top:14px;font-size:14px;line-height:1.55;opacity:.9}
 #right{position:absolute;right:26px;bottom:32px;display:flex;gap:34px;align-items:flex-end}
 #abil,#sup,#avbtn{width:66px;height:66px;border-radius:50%;display:grid;place-items:center;text-align:center;font-weight:800;font-size:20px;background:rgba(10,16,26,.6);border:2px solid rgba(255,255,255,.3);position:relative;pointer-events:auto;cursor:pointer}
+#tks{position:absolute;right:0;bottom:92px;display:flex;gap:12px}.tkb{--p:100%;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:16px;color:#fff;background:linear-gradient(0deg,rgba(255,255,255,.22) var(--p),transparent 0),rgba(10,16,26,.6);border:2px solid rgba(255,255,255,.3)}.tkb.rdy{border-color:#ffd24a;box-shadow:0 0 10px #ffd24a55}
 #sup.lock{opacity:.45;font-size:14px}#abil.rdy,#sup.rdy{border-color:#fff;box-shadow:0 0 14px #fff6}
 #abil small,#sup small,#avbtn small{position:absolute;bottom:-15px;left:-20px;right:-20px;font-size:11px;font-weight:700;text-shadow:0 1px 2px #000;white-space:nowrap}
 #avbtn{--p:0%;background:conic-gradient(#d68bff var(--p),rgba(10,16,26,.7) 0)}
@@ -185,8 +186,10 @@ input,select{font:600 15px "Segoe UI",system-ui,sans-serif;color:#fff;background
   <button class="tb" data-code="KeyE" style="right:140px;bottom:136px">KUCH</button>
   <button class="tb" data-code="KeyR" style="right:136px;bottom:220px">AVATAR</button>
   <button class="tb" data-code="KeyQ" style="right:236px;bottom:100px">KUCH 2</button>
-  <button class="tb" data-code="KeyF" style="right:236px;bottom:180px">OLISH</button>
-  <button class="tb" data-code="KeyH" style="left:262px;top:14px;width:52px;height:52px">TUGMA</button>
+  <button class="tb" data-code="KeyF" style="right:236px;bottom:180px">ZARBA</button>
+  <button class="tb" data-code="KeyH" style="right:312px;bottom:136px">HAMLA</button>
+  <button class="tb" data-code="KeyN" style="right:312px;bottom:58px">PORTLA</button>
+  <button class="tb" data-code="KeyK" style="left:262px;top:14px;width:52px;height:52px">TUGMA</button>
   <button class="tb" data-code="KeyM" style="left:200px;top:14px;width:52px;height:52px">XARITA</button>
 </div>
 <div id="hud">
@@ -200,14 +203,14 @@ input,select{font:600 15px "Segoe UI",system-ui,sans-serif;color:#fff;background
   <div id="left">
     <div id="lvlrow"><span id="lvl">1</span><div class="bar" id="xpwrap"><i id="xpfill"></i></div></div>
     <div id="elbar"><div class="elbtn" data-el="fire" data-ic="fire"><b>1</b><i></i></div><div class="elbtn" data-el="water" data-ic="water"><b>2</b><i></i></div><div class="elbtn" data-el="earth" data-ic="earth"><b>3</b><i></i></div><div class="elbtn" data-el="air" data-ic="air"><b>4</b><i></i></div></div>
-    <div id="hhint"><b>H</b> — barcha tugmalarni ko‘rish</div>
+    <div id="hhint"><b>K</b> — barcha tugmalarni ko‘rish</div>
   </div>
-  <div id="right"><div id="abil"><span id="abcd">E</span><small id="abname"></small></div><div id="sup"><span id="supcd">Q</span><small id="supname"></small></div><div id="avbtn"><span id="avtxt">0</span><small>Avatar (R)</small></div></div>
+  <div id="right"><div id="tks"><div class="tkb"><span>F</span></div><div class="tkb"><span>H</span></div><div class="tkb"><span>N</span></div></div><div id="abil"><span id="abcd">E</span><small id="abname"></small></div><div id="sup"><span id="supcd">Q</span><small id="supname"></small></div><div id="avbtn"><span id="avtxt">0</span><small>Avatar (R)</small></div></div>
   <div id="pickup"></div>
   <div id="banner"><div id="bh"></div><div id="bp"></div></div><div id="toast"></div><div id="nums"></div>
 </div>
 <div id="bigmap"><canvas id="bigcv" width="720" height="720"></canvas></div>
-<div id="mute" class="glass">N</div>
+<div id="mute" class="glass">L</div>
 <div id="tags"></div><div id="emotes"></div><div id="fps"></div><div id="notes"></div><div id="chatfly"></div>
 <div id="chatbar"><button id="chatbtn" class="sb">Chat</button><button id="embtn" class="sb">Harakatlar (T)</button><button class="sb mic">🎤 Ovoz (V)</button></div>
 <div id="chat" class="glass"><div id="chattabs"></div><button id="chatx" class="sb ic">✕</button><div id="chatlog"></div><input id="chatin" maxlength="200" placeholder="Xabar yozing…" autocomplete="off"></div>
@@ -218,22 +221,22 @@ input,select{font:600 15px "Segoe UI",system-ui,sans-serif;color:#fff;background
   <i class="ldst"></i><i class="ldc c1"></i><i class="ldc c2"></i><i class="ldc c3"></i><i class="ldc c4"></i>
   <svg class="ldisle" viewBox="0 0 1200 220" preserveAspectRatio="none" aria-hidden="true"><path fill="#14283a" d="M0 170 120 150 230 96 300 120 390 52 470 112 560 84 640 30 720 100 800 74 900 132 1010 110 1100 156 1200 146V220H0z"/><path fill="#0a1622" d="M0 196 150 182 280 150 400 172 520 134 660 160 790 128 930 170 1060 158 1200 184V220H0z"/></svg>
   <div class="ldem" aria-hidden="true"><b></b><i></i><i></i><i></i><i></i></div>
-  <h1 class="gname">KOMETA<em>UNSURLAR JANGI</em></h1>
+  <h1 class="gname">UZ HEROES BATTLE<em>UNSURLAR JANGI</em></h1>
   <div class="ldbar"><i></i></div><div id="loadtxt">O‘yin yuklanmoqda…</div><p id="ldtip"></p>
   <div class="ldby" id="ldby">created by <b>shoimovv</b></div>
 </div>
 <script>
 /* Runs before the game itself has arrived, so the entry screen has the creator's words and background at once. */
-window.LOOK0 = { n: 'KOMETA', s: 'UNSURLAR JANGI', b: 'created by shoimovv', t: ['Raqibni yengsangiz, uning unsurini olasiz', 'Suvda kuyish darhol o‘chadi', 'Maxluqlarni yengsangiz, darajangiz oshadi', 'Tushayotganda Shift bossangiz, tezroq tushasiz', '10 tadan ko‘p raqibni yenging va Avatar bo‘ling'], h: { fire: 'Alanga', water: 'To‘lqin', earth: 'Qoya', air: 'Bo‘ron' } };
-window.LOOK = { title: 'KOMETA: Unsurlar jangi', menu: '' };
+window.LOOK0 = { n: 'UZ HEROES BATTLE', s: 'UNSURLAR JANGI', b: 'created by shoimovv', t: ['Raqibni yengsangiz, uning unsurini olasiz', 'Suvda kuyish darhol o‘chadi', 'Maxluqlarni yengsangiz, darajangiz oshadi', 'Tushayotganda Shift bossangiz, tezroq tushasiz', '10 tadan ko‘p raqibni yenging va Avatar bo‘ling'], h: { fire: 'Alanga', water: 'To‘lqin', earth: 'Qoya', air: 'Bo‘ron' } };
+window.LOOK = { title: 'UZ Heroes Battle: Unsurlar jangi', menu: '' };
 window.applyLook = function (d, base) {
   d = d && typeof d === 'object' ? d : {}; var D = window.LOOK0, L = document.getElementById('loading'), q = (window.LOOKQ = window.LOOKQ || Math.random()), str = function (v, def, n) { return typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : def; }, pic = function (v) { return typeof v !== 'string' ? '' : /^[A-Z0-9]{8}$/.test(v) ? base + '/api/pic/' + v : /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v) ? v : ''; };
-  var name = str(d.n, D.n, 14), sub = str(d.s, D.s, 24), by = str(d.b, D.b, 40), p = pic(d.p), tips = (Array.isArray(d.t) ? d.t : []).map(function (x) { return str(x, '', 90); }).filter(Boolean); if (!tips.length) tips = D.t;
-  document.querySelectorAll('.gname').forEach(function (h) { h.textContent = name; var e = document.createElement('em'); e.textContent = sub; h.appendChild(e); h.style.setProperty('--k', Math.min(1, 9 / name.length)); h.style.setProperty('--ks', Math.min(1, 16 / sub.length)); });
+  var name = str(d.n, D.n, 20), sub = str(d.s, D.s, 24), by = str(d.b, D.b, 40), p = pic(d.p), tips = (Array.isArray(d.t) ? d.t : []).map(function (x) { return str(x, '', 90); }).filter(Boolean); if (!tips.length) tips = D.t;
+  document.querySelectorAll('.gname').forEach(function (h) { h.textContent = name; var e = document.createElement('em'); e.textContent = sub; h.appendChild(e); h.style.setProperty('--k', Math.min(1, 10 / name.length)); h.style.setProperty('--ks', Math.min(1, 16 / sub.length)); });
   var B = document.getElementById('ldby'), m = /^(created by )(.+)$/i.exec(by); B.textContent = m ? m[1] : by; if (m) { var b = document.createElement('b'); b.textContent = m[2]; B.appendChild(b); }
   document.getElementById('ldtip').textContent = tips[q * tips.length | 0]; L.dataset.c = /^[a-z]{1,8}$/.test(d.c) ? d.c : ''; L.classList.toggle('pic', !!p); L.style.backgroundImage = p ? 'linear-gradient(rgba(6,11,18,.35),rgba(6,11,18,.72)),url("' + p + '")' : '';
   document.querySelectorAll('.pick b').forEach(function (e) { var k = e.parentNode.dataset.el; e.textContent = str((d.h || {})[k], D.h[k], 12); });
-  document.title = name + ': ' + sub; window.LOOK = { title: name + ': ' + sub, menu: pic(d.m) }; if (window.LOOK.title === D.n + ': ' + D.s) document.title = window.LOOK.title = 'KOMETA: Unsurlar jangi';
+  document.title = name + ': ' + sub; window.LOOK = { title: name + ': ' + sub, menu: pic(d.m) }; if (window.LOOK.title === D.n + ': ' + D.s) document.title = window.LOOK.title = 'UZ Heroes Battle: Unsurlar jangi';
 };
 (function () {
   var web = /^https?:$/.test(location.protocol), o = web ? location.origin : '', old = null; try { old = JSON.parse(localStorage.getItem('kometa-look') || 'null'); } catch (e) { /* private window */ } window.applyLook(web ? old : null, o);
@@ -253,7 +256,7 @@ window.applyLook = function (d, base) {
     <div class="row code"><span class="hintp">Sizning UID:</span><b id="mycode"></b><button id="copybtn" class="sb">Nusxa</button></div></div>
 </div>
 <div id="play">
-  <h1 class="gname">KOMETA<em>UNSURLAR JANGI</em></h1>
+  <h1 class="gname">UZ HEROES BATTLE<em>UNSURLAR JANGI</em></h1>
   <h5>Rejim</h5>
   <div class="modes" id="modes"></div><p id="modetxt"></p>
   <h5>Qahramon tanlang</h5>
@@ -261,10 +264,10 @@ window.applyLook = function (d, base) {
   <div id="jumpdesc"></div>
   <div id="gorow"><button id="onlineBtn">ONLAYN O‘YNASH</button><button id="startBtn">BOTLAR BILAN</button></div>
 </div>
-<div id="topbar"><button id="accbtn" class="sb">Hisobga kirish</button><button id="keysbtn" class="sb">Tugmalar (H)</button><button id="fullbtn" class="sb">To‘liq ekran</button><button id="setbtn" class="sb">Sozlamalar</button></div>
+<div id="topbar"><button id="accbtn" class="sb">Hisobga kirish</button><button id="keysbtn" class="sb">Tugmalar (K)</button><button id="fullbtn" class="sb">To‘liq ekran</button><button id="setbtn" class="sb">Sozlamalar</button></div>
 </div>
 <div id="keys"><div><h3>Tugmalar</h3><dl>
-<dt>W A S D</dt><dd>yurish, suzish</dd><dt>Shift</dt><dd>yugurish</dd><dt>Sichqoncha</dt><dd>qarash (ekranni bosing)</dd><dt>Chap tugma / J</dt><dd>otish</dd><dt>O‘ng tugma</dt><dd>nishonga olish</dd><dt>Space</dt><dd>sakrash</dd><dt>1 2 3 4</dt><dd>unsurni almashtirish</dd><dt>E</dt><dd>birinchi kuch</dd><dt>Q</dt><dd>ikkinchi kuch (3-daraja)</dd><dt>R</dt><dd>Avatar</dd><dt>F</dt><dd>sandiqdagi unsurni olish</dd><dt>C</dt><dd>cho‘kish</dd><dt>M</dt><dd>xarita</dd><dt>N</dt><dd>ovozni o‘chirish</dd><dt>Enter</dt><dd>chatga yozish</dd><dt>V</dt><dd>mikrofon (guruh bilan gaplashish)</dd><dt>G</dt><dd>do‘stga belgi qo‘yish</dd><dt>T</dt><dd>16 ta harakat va raqs (5 6 7 8: tez tanlash)</dd><dt>P</dt><dd>pauza</dd><dt>B</dt><dd>yaratuvchi kuchlari (faqat yaratuvchi)</dd><dt>H</dt><dd>shu oynani yopish</dd></dl>
+<dt>W A S D</dt><dd>yurish, suzish</dd><dt>Shift</dt><dd>yugurish</dd><dt>Sichqoncha</dt><dd>qarash (ekranni bosing)</dd><dt>Chap tugma / J</dt><dd>otish</dd><dt>O‘ng tugma</dt><dd>nishonga olish</dd><dt>Space</dt><dd>sakrash</dd><dt>1 2 3 4</dt><dd>unsurni almashtirish</dd><dt>E</dt><dd>birinchi kuch</dd><dt>Q</dt><dd>ikkinchi kuch (3-daraja)</dd><dt>R</dt><dd>Avatar</dd><dt>F</dt><dd>yaqin jang zarbalari (sandiq yonida: unsurni olish)</dd><dt>H</dt><dd>sakrab yoki yugurib hamla</dd><dt>N</dt><dd>atrofga kuchli zarba</dd><dt>C</dt><dd>cho‘kish</dd><dt>M</dt><dd>xarita</dd><dt>L</dt><dd>ovozni o‘chirish</dd><dt>Enter</dt><dd>chatga yozish</dd><dt>V</dt><dd>mikrofon (guruh bilan gaplashish)</dd><dt>G</dt><dd>do‘stga belgi qo‘yish</dd><dt>T</dt><dd>16 ta harakat va raqs (5 6 7 8: tez tanlash)</dd><dt>P</dt><dd>pauza</dd><dt>B</dt><dd>yaratuvchi kuchlari (faqat yaratuvchi)</dd><dt>K</dt><dd>shu oynani yopish</dd></dl>
 <p>O‘yinga bitta unsur bilan kirasiz. O‘yinchini yengsangiz uning unsurini olasiz, lekin faqat bittasini. Almashtirayotganda sizga o‘q tegsa, almashtirish buziladi; keyingisi 30 soniyadan keyin.<br>Maxluqlarni yengsangiz darajangiz oshadi. Avatar 10 tadan ko‘p raqibni yenggach ochiladi va birinchi otishdan boshlab 1 daqiqa ishlaydi.<br>Jamoaviy jangda yiqilsangiz 4 soniyada, maxluqlar to‘lqinida esa keyingi to‘lqinda qaytasiz.</p></div></div>
 <div id="pause" class="screen"><h2>PAUZA</h2><p>P yoki Enter — davom etish</p><div><button id="resumeBtn" class="btn">DAVOM ETISH</button><button id="pset" class="btn">SOZLAMALAR</button><button id="quitBtn" class="btn">LOBBIGA</button></div></div>
 <div id="over" class="screen"><div id="ovmode"></div><h2 id="ovh"></h2><p id="ovp"></p><div id="ovstats"></div><div id="ovtop"></div><button id="againBtn" class="btn">YANA O‘YNASH (Enter)</button></div>

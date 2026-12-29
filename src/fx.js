@@ -18,6 +18,8 @@ const NZ = 'float h(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); 
 const waveMat = (c) => new G.ShaderMaterial({ ...base, uniforms: { c: { value: new G.Color(c) }, a: { value: 0 }, p: { value: 0 }, seed: { value: 0 } }, vertexShader: 'varying vec2 v; void main(){ v = uv*2.-1.; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: `uniform vec3 c; uniform float a,p,seed; varying vec2 v; ${NZ} void main(){ float r = length(v), an = atan(v.y,v.x), w = n(vec2(an*3.+seed, r*4.-p*3.))*.6+n(vec2(an*9.+seed, r*9.))*.4; float d = r + (w-.5)*.22, k = smoothstep(.45,.8,d)*smoothstep(.92,.8,d) + .22*smoothstep(.8,.1,d)*(1.-p); gl_FragColor = vec4(c*(.7+w), k*a*(.4+w)); }` });
 const shaftMat = (c) => new G.ShaderMaterial({ ...base, uniforms: { c: { value: new G.Color(c) }, a: { value: 0 } }, vertexShader: 'varying vec2 v; varying float f; void main(){ v = uv; vec3 n = normalize(normalMatrix*normal), e = normalize(-(modelViewMatrix*vec4(position,1.)).xyz); f = abs(dot(n,e)); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: `uniform vec3 c; uniform float a; varying vec2 v; varying float f; ${NZ} void main(){ float w = n(vec2(v.x*14., v.y*3.)); gl_FragColor = vec4(c, a*pow(f,2.2)*smoothstep(1.,.25,v.y)*(.5+w)); }` });
 
+const cutMat = (c) => new G.ShaderMaterial({ ...base, uniforms: { c: { value: new G.Color(c) }, a: { value: 0 }, p: { value: 0 }, half1: { value: 1 }, dir: { value: 1 }, seed: { value: 0 } }, vertexShader: 'varying vec2 v; void main(){ v = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: `uniform vec3 c; uniform float a,p,half1,dir,seed; varying vec2 v; ${NZ} void main(){ float r = length(v), k = atan(v.y,v.x)/half1*.5*dir+.5, head = p*1.5, d = head-k; float tail = smoothstep(0.,.05,d)*(1.-smoothstep(.1,.75,d)), side = smoothstep(.45,.82,r)*(1.-smoothstep(.93,1.,r)), w = n(vec2(k*9.+seed-p*4.,r*13.)); float f = tail*side*(.35+.9*w)*smoothstep(0.,.06,k)*(1.-smoothstep(.94,1.,k)); gl_FragColor = vec4(mix(c,vec3(1.),smoothstep(.6,1.,f)*.8),f*a); }` });
+
 export function createFx(scene, glowP, solidP, SP) {
   const list = [], geoCache = new Map();
   const ringGeo = (a, b, seg, start = 0, len = Math.PI * 2) => {
@@ -51,6 +53,11 @@ export function createFx(scene, glowP, solidP, SP) {
         const a = (yaw - ang / 2) + fx() * ang, r = range * (0.45 + fx() * 0.55);
         api.spark(el, x + Math.sin(a) * r, y + fr(0, 0.5), z + Math.cos(a) * r, 1);
       }
+    },
+/** the trace of a blow: a thin arc of the element that runs along the swing and fades. lean tips the arc, dir: 1 or -1 */
+    cut(el, x, y, z, yaw, range, angDeg, dir = 1, lean = 0.25) {
+      const half = Math.min(170, angDeg) * Math.PI / 360, g = new G.Group(), m = new G.Mesh(ringGeo(range * 0.4, range, 40, -half, half * 2), cutMat(ELCOL[el])), u = m.material.uniforms; g.position.set(x, y, z); g.rotation.y = yaw - Math.PI / 2; m.rotation.set(-Math.PI / 2 + lean * dir, 0, 0); g.add(m); u.half1.value = half; u.dir.value = dir; u.seed.value = fx() * 40; m.material.vertexShader = m.material.vertexShader.replace('position.xy;', `position.xy/${range.toFixed(2)};`);
+      add(g, 0.42, (p) => { u.p.value = p; u.a.value = 1.15 * (1 - p * p); });
     },
     ring(x, z, r0, r1, color, dur, y = 0.06, op = 0.8) {
       const m = new G.Mesh(waveGeo, waveMat(color)); m.position.set(x, y + 0.12, z); m.renderOrder = 4; const u = m.material.uniforms; u.seed.value = fx() * 50;

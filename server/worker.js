@@ -10,7 +10,7 @@ const isUid = (s) => typeof s === 'string' && /^[A-Z0-9]{8}$/.test(s), isKey = (
 const hash = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('elements:' + s))), (b) => b.toString(16).padStart(2, '0')).join('');
 // The creator's code itself is written nowhere: only this fingerprint, from which the code cannot be worked out. 16 random signs.
 const CREATOR = 'ed19b356d35a623c284ad1db7be303152616e82a2ff9e857e4dba6f87c54a8e3', CREATOR_NICK = 'shoimovvv';
-const CAPS = { br: 8, big: 8, fast: 8, team: 8, wave: 4, duel: 2 }; // players in one online match
+const CAPS = { br: 8, big: 8, fast: 8, team: 8, wave: 4, duel: 2, test: 8, testduel: 2 }; // players in one online match; test, testduel: the small test version, which meets only itself
 const WAIT = 60000; // how long the first player waits; after that computer fighters take the empty places
 const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
@@ -77,7 +77,7 @@ export class Hub extends DurableObject {
   // ---- the look: words and backgrounds of the entry screen and the menu
   config() { const r = this.one("SELECT v FROM kv WHERE k = 'look'"); return { rules: this.rules(), look: r ? JSON.parse(r.v) : {} }; }
   async setLook(uid, key, l) {
-    if (!(await this.allowed(uid, key))) return { err: 'huquq' }; l = l && typeof l === 'object' ? l : {}; const str = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : ''), h = l.h && typeof l.h === 'object' ? l.h : {}, o = { n: str(l.n, 14), s: str(l.s, 24), b: str(l.b, 40), c: /^[a-z]{1,8}$/.test(l.c) ? l.c : '', t: (Array.isArray(l.t) ? l.t : []).slice(0, 5).map((x) => str(x, 90)), h: {}, p: isUid(l.p) ? l.p : '', m: isUid(l.m) ? l.m : '' };
+    if (!(await this.allowed(uid, key))) return { err: 'huquq' }; l = l && typeof l === 'object' ? l : {}; const str = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : ''), h = l.h && typeof l.h === 'object' ? l.h : {}, o = { n: str(l.n, 20), s: str(l.s, 24), b: str(l.b, 40), c: /^[a-z]{1,8}$/.test(l.c) ? l.c : '', t: (Array.isArray(l.t) ? l.t : []).slice(0, 5).map((x) => str(x, 90)), h: {}, p: isUid(l.p) ? l.p : '', m: isUid(l.m) ? l.m : '' };
     for (const e of ['fire', 'water', 'earth', 'air']) o.h[e] = str(h[e], 12); this.sql.exec("INSERT OR REPLACE INTO kv VALUES ('look', ?)", JSON.stringify(o)); this.sql.exec('DELETE FROM pics WHERE id <> ? AND id <> ?', o.p, o.m); return { ok: 1, look: o };
   }
   async setPic(uid, key, data) {
@@ -134,7 +134,7 @@ export class Hub extends DurableObject {
       if (l.length < 2) { ws.serializeAttachment({ ...a, q: null }); return this.send(ws, { t: 'solo', mode }); }
       const m = { t: 'mt', id: rnd(8), mode, lead: l[0].uid, m: l.map((q) => ({ pid: q.uid, ...q.card })) }; for (const q of l) { q.ws.serializeAttachment({ ...q.a, q: null }); this.send(q.ws, m); } return;
     }
-    const n = {}; for (const q of all) n[q.mode] = (n[q.mode] || 0) + 1; this.send(ws, { t: 'q', mode, n: l.length, cap, left, all: n, on: this.on.size });
+    const n = {}; for (const q of all) if (q.mode.startsWith('test') === mode.startsWith('test')) n[q.mode] = (n[q.mode] || 0) + 1; this.send(ws, { t: 'q', mode, n: l.length, cap, left, all: n, on: this.on.size });
   }
   drop(ws) { const a = ws.deserializeAttachment(); if (!a || !a.uid || this.on.get(a.uid) !== ws) return; this.on.delete(a.uid); if (a.room && this.rooms.get(a.room) === a.uid) this.rooms.delete(a.room); }
   webSocketClose(ws) { this.drop(ws); try { ws.close(); } catch { /* closed */ } }

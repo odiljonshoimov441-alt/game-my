@@ -19,6 +19,7 @@ import { makeEditor } from './editor.js';
 import { initCreator } from './creator.js';
 import { menuPicture } from './look.js';
 import { MOVES, EMOTES } from './chars.js';
+import { TRICKS, TKEY } from './tricks.js';
 const { N } = net;
 import { Sprites, Debris, KIND } from './sprites.js';
 const G = THREE, STEP = 1 / 60, $ = (id) => document.getElementById(id), hex = (c) => '#' + c.toString(16).padStart(6, '0');
@@ -83,7 +84,7 @@ function gainXp(u, n) {
 const score = (u) => u.kills + u.mkills, avPct = (u) => u.isPlayer && P.creator ? 100 : clamp((score(u) - u.avFrom) / (u.avNeed - u.avFrom) * 100, 0, 100);
 function newUnit(name, el, isPlayer, human = isPlayer) {
   const ch = makeChar(el, isPlayer || human ? 0 : uid + 1); scene.add(ch.root);
-  return { id: ++uid, name, el, isPlayer, human, remote: false, pid: null, team: 0, q: [], ch, x: 0, y: 0, z: 0, ox: 0, oy: 0, oz: 0, vx: 0, vy: 0, vz: 0, yaw: 0, face: 0, hp: tune.hp, armor: 0, alive: true, kills: 0, energy: 100, idle: 1, fireCd: 0, abCd: 3, state: 'ground', onGround: true, jumps: 0, glide: 0, gliding: false, jetCd: 0, pillarCd: 0, burn: 0, burnBy: null, wet: 0, heal: 0, crouch: false, deadT: 0, lastHitBy: null, fallTop: 0, comet: null, avatar: 0, avRun: false, avFrom: 0, avNeed: tune.avatarKills + 1, own: el, els: [el], stolen: null, lvl: 1, xp: 0, mkills: 0, sw: 0, swTo: null, swCd: 0, supCd: 0, swim: false, slow: 0, step: 0, hurtT: 9, ai: { think: 0, tx: 0, tz: 0, foe: null, strafe: 1, stuck: 0, px: 0, pz: 0, seeT: 0, lootI: -1 } };
+  return { id: ++uid, name, el, isPlayer, human, remote: false, pid: null, team: 0, q: [], ch, x: 0, y: 0, z: 0, ox: 0, oy: 0, oz: 0, vx: 0, vy: 0, vz: 0, yaw: 0, face: 0, hp: tune.hp, armor: 0, alive: true, kills: 0, energy: 100, idle: 1, fireCd: 0, abCd: 3, state: 'ground', onGround: true, jumps: 0, glide: 0, gliding: false, jetCd: 0, pillarCd: 0, burn: 0, burnBy: null, wet: 0, heal: 0, crouch: false, deadT: 0, lastHitBy: null, fallTop: 0, comet: null, avatar: 0, avRun: false, avFrom: 0, avNeed: tune.avatarKills + 1, own: el, els: [el], stolen: null, lvl: 1, xp: 0, mkills: 0, sw: 0, swTo: null, swCd: 0, supCd: 0, tk: null, tkCd: [0, 0, 0], swim: false, slow: 0, step: 0, hurtT: 9, ai: { think: 0, tx: 0, tz: 0, foe: null, strafe: 1, stuck: 0, px: 0, pz: 0, seeT: 0, lootI: -1 } };
 }
 function cometFor(u) { const g = comet(u.el, u.isPlayer); scene.add(g); return g; }
 
@@ -206,7 +207,7 @@ function duelRound(n, wins) {
   projs.forEach((p) => scene.remove(p.mesh)); projs = []; hazards.forEach((h) => scene.remove(h.mesh)); hazards = []; walls.forEach((w) => scene.remove(w.mesh)); walls = []; dyn.length = 0; pillars.forEach((p) => scene.remove(p.mesh)); pillars = []; loot.forEach((l) => scene.remove(l.mesh)); loot = [];
   units.forEach((u, i) => {
     const a = Math.PI * i + (n % 2 ? 0 : Math.PI), x = ARENA.x + Math.cos(a) * 19, z = ARENA.z + Math.sin(a) * 19;
-    Object.assign(u, { x, z, ox: x, oz: z, y: floorAt(x, z), oy: floorAt(x, z), vx: 0, vy: 0, vz: 0, lvl: 5 + hardUp(u), xp: 0, alive: true, deadT: 0, armor: 50, energy: 100, burn: 0, poison: 0, wet: 0, slow: 0, heal: 0, fireCd: 0, abCd: 0, supCd: 0, avatar: 0, sw: 0, q: [], crouch: false, onGround: true, jumps: 0, landedAt: -99, lastHitBy: null, nt: null, tele: S.t });
+    Object.assign(u, { x, z, ox: x, oz: z, y: floorAt(x, z), oy: floorAt(x, z), vx: 0, vy: 0, vz: 0, lvl: 5 + hardUp(u), xp: 0, alive: true, deadT: 0, armor: 50, energy: 100, burn: 0, poison: 0, wet: 0, slow: 0, heal: 0, fireCd: 0, abCd: 0, supCd: 0, tk: null, tkCd: [0, 0, 0], avatar: 0, sw: 0, q: [], crouch: false, onGround: true, jumps: 0, landedAt: -99, lastHitBy: null, nt: null, tele: S.t });
     u.fallTop = u.y; u.hp = LV.hp(u); u.face = u.yaw = Math.atan2(ARENA.x - x, ARENA.z - z); u.ch.root.rotation.y = u.face; u.ch.mv = null; u.ai.foe = null; if (u.isPlayer) { C.yaw = u.face; C.pitch = -0.08; }
   });
   Object.assign(Z, { x: ARENA.x, z: ARENA.z, tx: ARENA.x, tz: ARENA.z, r: 34, tr: 5, sr: 34, i: 0, t: 0, state: 'wait' }); placeLoot(ARENA.x, ARENA.z, 'heal');
@@ -264,7 +265,7 @@ function damageUnit(t, dmg, by, el, head, raw) {
 function hitMark(t, dmg, head, el) { if (dmg >= 1 || S.hitT <= 0) { S.hitT = 0.16; if (dmg >= 1) { snd(head ? 'head' : 'body', t.x, t.z, head ? 0.8 : 0.6); dmgNum(t.x, t.y + (t.isMon ? t.d.tall * 0.8 : 2.1), t.z, Math.round(dmg), head); } } ev('hit', { el, dmg: Math.round(dmg) }); }
 function kill(t, by) { if (!t.alive) return; sendG('k', { i: t.id, by: by && by !== t ? by.id : 0, el: t.hitEl, h: t.hitHead ? 1 : 0 }); fall(t, by); }
 /** a fighter is out: runs on every computer of the party */
-function fall(t, by) {
+function fall(t, by) { t.tk = null;
   t.alive = false; t.hp = 0; t.deadT = 0; const place = S.alive; S.alive--; const duel = S.mode === 'duel';
   if (by && by !== t) { by.kills++; if (by.isPlayer) { S.kills++; audio.play('level', { vol: 0.2, rate: 1.5 }); } if (!by.isMon && !by.remote && !duel) { steal(by, t.own, t.name); gainXp(by, 40); checkAvatar(by); } }
   feed(by && by !== t ? by : null, t); t.falls = (t.falls || 0) + 1; if (S.mode === 'team' && !t.gone && !S.over && (!S.net || S.host)) { F.sc[t.team === 1 ? 1 : 0]++; sendG('sc', { v: F.sc }); }
@@ -301,7 +302,7 @@ function takeLoot(u, l) {
 // ------------------------------------------------------------------ shooting ---------------------------
 function projMesh(el, r) { const g = shotMesh(el, r); scene.add(g); return g; }
 function muzzle(u, v, src = 0) {
-  const H2 = u.ch.hands, a = H2[0].position, b = (H2[1] || H2[0]).position; if (src === 1) v.copy(b); else if (src === 2) v.copy(a).add(b).multiplyScalar(0.5); else if (src === 3) v.set(0, 1.05, 0.75); else v.copy(a);
+  const H2 = u.ch.hands, a = H2[0].position, b = (H2[1] || H2[0]).position; if (src === 1) v.copy(b); else if (src === 2) v.copy(a).add(b).multiplyScalar(0.5); else if (src >= 3) v.set(src === 3 ? -0.12 : 0.12, 1.05, 0.75); else v.copy(a);
   v.applyAxisAngle(UPV, u.ch.root.rotation.y); v.x += u.x + Math.sin(u.face) * 0.35; v.y += u.y; v.z += u.z + Math.cos(u.face) * 0.35; if (v.y < u.y + 0.7) v.y = u.y + 1.35; return v;
 }
 const UPV = new G.Vector3(0, 1, 0);
@@ -391,7 +392,7 @@ function updateProjs(dt) {
 
 // ------------------------------------------------------------------ abilities ---------------------------
 function ability(u, aimPoint) {
-  if (!u.remote && (u.abCd > 0 || u.state !== 'ground' || !u.alive || u.sw > 0)) return false;
+  if (!u.remote && (u.abCd > 0 || u.tk || u.state !== 'ground' || !u.alive || u.sw > 0)) return false;
   if (!u.remote) sendG('a', { i: u.id, x: r2(aimPoint.x), y: r2(aimPoint.y), z: r2(aimPoint.z) });
   const el = u.el; u.abCd = u.avatar > 0 ? 4 : tune.abilityCd * LV.cd(u); u.ch.cast = 1; u.ch.play(el + 'E', true, 0); if (u.avatar > 0) u.avRun = true;
   const dx = aimPoint.x - u.x, dz = aimPoint.z - u.z, d = Math.hypot(dx, dz) || 1, cd = Math.min(d, 28), tx = u.x + dx / d * cd, tz = u.z + dz / d * cd, ty = Math.max(groundAt(tx, tz), WATER);
@@ -412,13 +413,67 @@ function ability(u, aimPoint) {
 /** Q: the second power, opened by level three */
 function superPower(u, dir) {
   if (!u.remote && u.lvl < 3) { if (u.isPlayer) toast('Ikkinchi kuch 3-darajada ochiladi. Maxluqlarni yenging!', '#ddd'); return false; }
-  if (!u.remote && (u.supCd > 0 || u.state !== 'ground' || !u.alive || u.sw > 0)) { if (u.isPlayer && u.supCd > 0) toast(`${SUPER[u.el]}: ${Math.ceil(u.supCd)} soniya`, '#ddd'); return false; }
+  if (!u.remote && (u.supCd > 0 || u.tk || u.state !== 'ground' || !u.alive || u.sw > 0)) { if (u.isPlayer && u.supCd > 0) toast(`${SUPER[u.el]}: ${Math.ceil(u.supCd)} soniya`, '#ddd'); return false; }
   const el = u.el, f = Math.atan2(dir.x, dir.z), fx1 = Math.sin(f), fz1 = Math.cos(f), m = muzzle(u, V3()); u.supCd = 20 * LV.cd(u); u.ch.cast = 1; u.ch.play(el + 'Q', true, 0); u.face = f; if (!u.remote) sendG('q', { i: u.id, x: r2(dir.x), y: r2(dir.y), z: r2(dir.z) }); puff(el, m, dir, 2); if (u.avatar > 0) u.avRun = true;
   if (el === 'fire') { if (!u.remote) launch(u, m, dir.clone().normalize().multiplyScalar(30), 'fire', { dmg: 48, splash: 7.5, spd: 30, grav: 1.5, r: 1.15, burn: true, big: true }); snd('fireHit', u.x, u.z, 0.7, 1.2); }
   else if (el === 'water') { const w = waveMesh(); w.rotation.y = f; scene.add(w); hazards.push({ x: u.x + fx1 * 2, z: u.z + fz1 * 2, y: u.y, r: 4, el: 'wave', owner: u, life: 2, tick: 0, mesh: w, vx: fx1 * 17, vz: fz1 * 17, hit: new Set(), t: 0 }); snd('waterHit', u.x, u.z, 1, 0.6); }
   else if (el === 'earth') { hazards.push({ x: u.x, z: u.z, y: u.y, r: 2.6, el: 'spikes', owner: u, life: 3.4, tick: 0, mesh: new G.Group(), vx: fx1, vz: fz1, hit: new Set(), n: 0, t: 0 }); scene.add(hazards[hazards.length - 1].mesh); snd('earthHit', u.x, u.z, 1, 0.8); }
   else { if (!u.remote) for (let k = 0; k < 14; k++) { const a = f + k / 14 * Math.PI * 2; launch(u, m, new G.Vector3(Math.sin(a) * 38, 0, Math.cos(a) * 38), 'air', { dmg: 26, splash: 0, spd: 38, grav: 0, r: 0.55, pierce: 3, life: 0.9 }); } u.vy = 9; u.onGround = false; u.jumps = 1; FX.ring(u.x, u.z, 1, 9, ELCOL.air, 0.6, u.y + 0.3); for (let k = 0; k < 40; k++) { const a = fx() * 6.28; SP.emit(k % 3 ? KIND.wisp : KIND.dust, u.x + Math.cos(a), u.y + fr(0.1, 1.2), u.z + Math.sin(a), Math.cos(a) * 14 - Math.sin(a) * 8, fr(0, 3), Math.sin(a) * 14 + Math.cos(a) * 8, k % 3 ? 0xe4f4f0 : 0xb8ab90, fr(0.4, 0.8), 0.25, 0.9, 0, 2); } snd('airHit', u.x, u.z, 1, 0.7); }
   if (u.isPlayer) { toast(SUPER[el], hex(ELCOL[el])); S.shake = Math.max(S.shake, 0.5); } ev('super', { el, who: u.name }); return true;
+}
+/** F, H, N: close-range techniques (tricks.js). s = which of the three, yaw = where it goes */
+function trick(u, s, yaw) {
+  const id = u.el + TKEY[s], d = TRICKS[id];
+  if (!u.remote) { if (u.tk || u.tkCd[s] > 0 || u.state !== 'ground' || !u.alive || u.sw > 0 || u.swim || S.freeze > 0) return false; sendG('x', { i: u.id, n: s, f: r2(yaw) }); }
+  u.tkCd[s] = d.cd * LV.cd(u) * (u.avatar > 0 ? 0.5 : 1); u.crouch = false; u.q.length = 0; u.face = yaw; u.tk = { d, el: u.el, t: 0, n: 0, f: yaw, hit: new Set(), up: false, down: false, wait: 0 }; u.ch.cast = 1; u.ch.trick(id); u.ch.tk.hold = d.hit.reduce((a, h) => (h.land ? h.t : a), 0);
+  if (u.avatar > 0) u.avRun = true; snd(u.el, u.x, u.z, 0.5, 1.15); if (u.isPlayer && !(S.tkSeen ||= {})[id]) { S.tkSeen[id] = 1; toast(d.n, hex(ELCOL[u.el])); } ev('trick', { id, who: u.name }); return true;
+}
+/** one moment of a technique: returns the way to go; strikes when the pose strikes */
+function trickStep(u, dt) {
+  const k = u.tk, d = k.d, sn = Math.sin(k.f), cs = Math.cos(k.f), el = k.el, near = nearCam(u.x, u.z, 60); u.face = k.f;
+  const h0 = d.hit[k.n], held = h0 && h0.land && k.t + dt >= h0.t && !u.onGround && k.wait < 1.5; if (held) k.wait += dt; else k.t += dt;
+  if (d.leap && !k.up && k.t >= d.at) { k.up = true; if (!u.remote) { if (u.onGround || !d.slam) { u.vy = d.leap; u.onGround = false; u.jumps = 1; } u.fallTop = u.y; } if (near) for (let i = 0; i < 10; i++) { const a = i * 0.63; SP.emit(KIND.dust, u.x, u.y + 0.1, u.z, Math.cos(a) * 2.6, 0.6, Math.sin(a) * 2.6, 0xa3916f, fr(0.5, 0.9), 0.16, 0.6, 0, 2.6); } }
+  if (d.slam && !k.down && k.t >= d.slam) { k.down = true; if (!u.remote && !u.onGround) u.vy = Math.min(u.vy, -24); }
+  if (d.slam && !u.remote) u.fallTop = Math.min(u.fallTop, u.y + 1);
+  const run = d.dash && k.t >= d.dash[0] && k.t < d.dash[1];
+  if (run && d.sweep && !u.remote) strikeAt(u, d.sweep, u.x + sn * 0.9, u.z + cs * 0.9, k.f, el, k.hit);
+  if (near) trickTrail(u, k, run, sn, cs);
+  while (d.hit[k.n] && k.t >= d.hit[k.n].t && !(d.hit[k.n].land && !u.onGround && k.wait < 1.5)) { const h = d.hit[k.n++]; if (!u.remote) strikeAt(u, h, u.x, u.z, k.f, el, new Set()); trickFx(u, d.id, k.n - 1, h, sn, cs); }
+  if (k.t >= d.dur) { u.tk = null; u.fireCd = Math.max(u.fireCd, 0.08); }
+  if (!run) return [0, 0, 0]; if (!u.remote) { const q = 1 - Math.exp(-22 * dt), sp = d.dash[2] * (u.slow > 0 ? 0.6 : 1) * (d.sweep || !blocked(u, sn, cs) ? 1 : 0); u.vx += (sn * sp - u.vx) * q; u.vz += (cs * sp - u.vz) * q; } return [sn, cs, d.dash[2]];
+}
+/** an enemy right in front stops the rush, so the blows land on them and not behind them */
+const blocked = (u, sn, cs) => targets.some((o) => { if (o === u || !o.alive || (u.team && o.team === u.team) || Math.abs(o.y - u.y) > 2) return false; const dx = o.x - u.x, dz = o.z - u.z, a = dx * sn + dz * cs; return a > 0 && a < 1.15 + (o.isMon ? o.d.r : 0) && Math.abs(dx * cs - dz * sn) < 0.9 + (o.isMon ? o.d.r : 0); });
+function strikeAt(u, h, x, z, f, el, done) {
+  for (const o of targets) {
+    if (o === u || !o.alive || o.state === 'drop' || done.has(o.id) || (u.team && o.team === u.team)) continue; const dx = o.x - x, dz = o.z - z, dd = Math.hypot(dx, dz), dy = o.y - u.y;
+    if (dd > h.r + (o.isMon ? o.d.r : 0.4) || dy > 3 || dy < -(3 + (o.isMon ? o.d.tall : 0))) continue;
+    if (h.arc && dd > 1.2 && Math.abs(angDiff(Math.atan2(dx, dz), f)) > h.arc * Math.PI / 360) continue; if (dd > 2 && !o.isMon && !sees(u, o)) continue;
+    done.add(o.id); const wx = o.x - u.x, wz = o.z - u.z, wl = Math.hypot(wx, wz) || 1; damageUnit(o, h.d, u, el);
+    affect(o, u, { burn: h.burn, wet: h.wet, slow: h.slow, kx: h.push ? wx / wl * h.push : 0, kz: h.push ? wz / wl * h.push : 0, up: h.up });
+    FX.burst(el, o.x, o.y + (o.isMon ? o.d.tall * 0.5 : 1.1), o.z, el === 'water' ? 6 : 10, 4); snd('body', o.x, o.z, 0.6); if (u.isPlayer) S.shake = Math.max(S.shake, 0.22);
+  }
+}
+/** the element streams from the limbs that strike */
+function trickTrail(u, k, run, sn, cs) {
+  const el = k.el, id = k.d.id, a = u.ch.root.rotation.y, c = Math.cos(a), s = Math.sin(a), at = (p) => [u.x + p.x * c + p.z * s, u.y + p.y, u.z - p.x * s + p.z * c], limbs = /^(fire|air)H$/.test(id) ? u.ch.feet() : u.ch.hands.map((h) => h.position);
+  for (const p of limbs) { const [x, y, z] = at(p); if (el === 'fire') SP.emit(KIND.flame, x, y, z, fr(-0.4, 0.4), fr(0.2, 1), fr(-0.4, 0.4), 0xffffff, fr(0.14, 0.26), 0.18, 0.3, -1, 1); else if (el === 'water') { if (fx() < 0.3) SP.emit(KIND.spray, x, y, z, fr(-0.5, 0.5), 0.2, fr(-0.5, 0.5), 0x4f8fae, 0.24, 0.07, 0.2, 5, 1); SP.emit(KIND.drop, x, y, z, fr(-1, 1), fr(0, 1), fr(-1, 1), 0x8fd8ec, 0.4, 0.05, 0.03, 9, 0.6); } else if (el === 'air') SP.emit(KIND.wisp, x, y, z, fr(-0.6, 0.6), 0.1, fr(-0.6, 0.6), 0xe4f4f0, 0.32, 0.14, 0.36, 0, 2); else if (fx() < 0.5) SP.emit(KIND.dust, x, y, z, fr(-0.4, 0.4), 0.2, fr(-0.4, 0.4), 0x9c8a6c, 0.5, 0.12, 0.4, 0.4, 1); }
+  if (!run) return; const bx = u.x - sn * 0.5, bz = u.z - cs * 0.5;
+  if (id === 'waterH') for (let i = 0; i < 3; i++) { const q = fr(-0.8, 0.8); SP.emit(i % 3 ? KIND.spray : KIND.drop, u.x + cs * q + sn * 0.6, u.y + 0.15, u.z - sn * q + cs * 0.6, cs * q * 3 + sn * 5, fr(1, 3.6), -sn * q * 3 + cs * 5, 0x5f98b0, fr(0.3, 0.5), i ? 0.06 : 0.14, i ? 0.04 : 0.45, 9, 0.6); }
+  else if (id === 'earthH') { for (let i = 0; i < 3; i++) SP.emit(KIND.dust, bx + fr(-0.5, 0.5), u.y + fr(0.1, 0.6), bz + fr(-0.5, 0.5), fr(-1, 1), fr(0.4, 1.4), fr(-1, 1), 0xa08d6e, fr(0.7, 1.2), 0.4, 1.3, 0, 2); if (fx() < 0.4) debris.throw(bx, u.y + 0.2, bz, 1, 3.4, 0.1); }
+  else if (id === 'airH' || id === 'fireH') SP.emit(el === 'fire' ? KIND.flame : KIND.wisp, bx, u.y + 0.8, bz, -sn * 3, 0.2, -cs * 3, el === 'fire' ? 0xffffff : 0xe4f4f0, 0.24, 0.18, 0.42, 0, 1.5);
+}
+/** the picture and sound of a strike */
+function trickFx(u, id, n, h, sn, cs) {
+  const el = id.slice(0, -1), kind = id.slice(-1), c = ELCOL[el], x = u.x, y = u.y, z = u.z, px = x + sn * 1.3, pz = z + cs * 1.3, gy = Math.max(groundAt(x, z), WATER), big = kind === 'N';
+  snd(el + 'Hit', x, z, big ? 0.9 : 0.55, big ? 0.8 : 1.15 + n * 0.08); if (u.isPlayer) S.shake = Math.max(S.shake, big ? 0.6 : 0.14 + h.d * 0.006); if (!nearCam(x, z, 90)) return; u.ch.cast = 1;
+  if (kind === 'F') { const m = new G.Vector3(px, y + 1.2, pz); puff(el, m, new G.Vector3(sn, 0.1, cs), el === 'fire' ? 0.8 : 1.4); FX.cut(el, x, y + 1.15, z, u.face, h.r, h.arc + 30, n % 2 ? -1 : 1); if (h.d > 13) { FX.burst(el, px + sn, y + 1, pz + cs, el === 'water' ? 8 : 14, 6); } if (id === 'waterF') for (let i = 0; i < 34; i += 2) { const a = u.face + (i / 33 - 0.5) * 1.9 * (n ? -1 : 1), r = h.r * (0.35 + 0.62 * i / 33); SP.emit(i % 3 ? KIND.spray : KIND.drop, x + Math.sin(a) * r, y + 1.15 + Math.sin(i * 0.5) * 0.15, z + Math.cos(a) * r, Math.sin(a) * 3, fr(0, 1), Math.cos(a) * 3, 0x5f98b0, fr(0.25, 0.42), i % 3 ? 0.05 : 0.12, i % 3 ? 0.04 : 0.32, 7, 1); } if (id === 'earthF' && n) { decal(px + sn, pz + cs, 2.2, 0, 7); debris.throw(px + sn, gy + 0.2, pz + cs, 12, 5.5, 0.14); FX.ring(px + sn, pz + cs, 0.4, 4, c, 0.45, gy + 0.1); } return; }
+  if (kind === 'H') { FX.cut(el, x, y + 1.1, z, u.face, h.r, h.arc, 1, 0.45); FX.burst(el, px, y + 1.2, pz, 24, 8); FX.ring(px, pz, 0.4, 4.2, c, 0.45, gy + 0.1); return; }
+  FX.ring(x, z, 0.6, h.r * 1.15, c, 0.65, gy + 0.12); if (id !== 'airN') { FX.ring(x, z, 0.3, h.r * 0.7, 0xffffff, 0.4, gy + 0.16, 0.5); FX.burst(el, x, gy + 0.4, z, el === 'water' ? 22 : 60, 10); }
+  if (id === 'fireN') { decal(x, z, 3.4, 1, 8); FX.pillar(x, z, c, 9, 0.6, 1.6, gy); for (let i = 0; i < 44; i++) { const a = i * 0.1428; SP.emit(KIND.flame, x + Math.cos(a), gy + 0.4, z + Math.sin(a), Math.cos(a) * 11, fr(0.5, 2), Math.sin(a) * 11, 0xffffff, fr(0.35, 0.7), 0.5, 1.3, -1, 2.4); } }
+  else if (id === 'waterN') { for (let q = 0; q < 6; q++) { const a = q * 1.047 + u.face, gx = x + Math.sin(a) * h.r * 0.6, gz = z + Math.cos(a) * h.r * 0.6, g = Math.max(groundAt(gx, gz), WATER); splash(gx, g, gz, 0.5); for (let i = 0; i < 12; i++) SP.emit(i % 3 === 0 ? KIND.spray : KIND.drop, gx + fr(-0.3, 0.3), g + 0.1, gz + fr(-0.3, 0.3), fr(-1.2, 1.2), fr(5, 12), fr(-1.2, 1.2), 0x5f98b0, fr(0.6, 1), i % 3 ? 0.07 : 0.2, i % 3 ? 0.05 : 0.6, 12, 0.3); } }
+  else if (id === 'earthN') { decal(x, z, 4.6, 0, 9); debris.throw(x, gy + 0.2, z, 22, 7, 0.16); const g = new G.Group(); for (let i = 0; i < 12; i++) { const a = i * 0.5236 + fr(-0.15, 0.15), r = h.r * (i % 2 ? 0.8 : 0.5), sx = x + Math.sin(a) * r, sz = z + Math.cos(a) * r, st = stone(0.45, fr(1, 1.9), 0.45, true); st.position.set(sx, groundAt(sx, sz), sz); st.rotation.set(Math.cos(a) * 0.4, fr(0, 6), -Math.sin(a) * 0.4); st.userData.h = st.scale.y; g.add(st); } FX.add2(g, 1.6, (p) => g.children.forEach((q) => { q.scale.y = q.userData.h * Math.max(0.02, Math.min(1, p * 14) * Math.min(1, (1 - p) * 4)); })); }
+  else { const last = n === 3; for (let i = 0; i < 36; i++) { const a = fx() * 6.28, r = fr(0.8, 2.6); SP.emit(i % 4 ? KIND.wisp : KIND.dust, x + Math.cos(a) * r, gy + fr(0.1, 2.4), z + Math.sin(a) * r, -Math.sin(a) * 9 + Math.cos(a) * (last ? 13 : 3), fr(0.5, 3), Math.cos(a) * 9 + Math.sin(a) * (last ? 13 : 3), i % 4 ? 0xe4f4f0 : 0xb8ab90, fr(0.35, 0.7), 0.22, 0.8, 0, 1.6); } if (!n) { const w = tornado(); FX.add2(w, 1, (p) => { const q = Math.min(1, p * 6, (1 - p) * 4); w.position.set(u.x, u.y, u.z); w.rotation.y = p * 20; w.scale.set(q * 0.75, 0.55 * q + 0.02, q * 0.75); }); } }
 }
 function movingHazard(h, dt) {
   h.t += dt; const strike = (x, z, r, dmg, el, push, up) => { for (const u of targets) if (u.alive && u !== h.owner && u.state !== 'drop' && !h.hit.has(u.id) && Math.hypot(u.x - x, u.z - z) < r + (u.isMon ? u.d.r : 0.4) && u.y < h.y + 4) { h.hit.add(u.id); damageUnit(u, dmg, h.owner, el); affect(u, h.owner, { kx: h.vx * push, kz: h.vz * push, up, wet: el === 'water' ? 2 : 0 }); } };
@@ -450,6 +505,7 @@ function updateHazards(dt) {
 
 // ------------------------------------------------------------------ jumping, four styles ----------------
 function jump(u) {
+  if (u.tk && !u.remote) return;
   if (!u.remote && u.human) sendG('j', { i: u.id });
   if (u.sw > 0) return; if (u.swim && u.onGround) { u.onGround = false; u.jumps = 1; u.vy = tune.jumpV * (u.el === 'water' ? 1.25 : 0.75); FX.burst('water', u.x, WATER, u.z, 40, 5); snd('stepWater', u.x, u.z, 0.7); return; }
   const el = u.el, av = u.avatar > 0;
@@ -500,6 +556,7 @@ function vertical(u, dt, holdJump) {
 }
 /** shared by the player and bots: move toward the wished velocity, collide, stay out of walls and cliffs */
 function moveUnit(u, dt, wx, wz, speed, holdJump) {
+  if (u.tk) { [wx, wz, speed] = trickStep(u, dt); holdJump = false; }
   u.swim = groundAt(u.x, u.z) < WATER - SWIM + 0.02 && u.y < WATER - SWIM + 0.7; if (u.swim) speed = Math.min(speed * 0.5, tune.swim * (speed > 9 ? 1.4 : 1) * (u.el === 'water' ? 1.35 : 1)); if (u.sw > 0) speed *= 0.35;
   const slow = (u.wet > 0 ? 0.8 : 1) * (u.slow > 0 ? 0.55 : 1), dp = depthAt(u), water = 1 - 0.4 * clamp(dp / SWIM, 0, 1), k = 1 - Math.exp(-(u.onGround ? 12 : 2.2) * dt), sp = speed * slow * water * (u.gliding ? 1.35 : 1) * (u.swim ? 1.667 : 1) * (u.avatar > 0 ? 1.2 : 1);
   if (u.onGround || wx || wz) { u.vx += (wx * sp - u.vx) * k; u.vz += (wz * sp - u.vz) * k; }
@@ -519,7 +576,7 @@ function moveUnit(u, dt, wx, wz, speed, holdJump) {
   }
 }
 function tickUnit(u, dt) {
-  u.fireCd -= dt; u.abCd -= dt; u.supCd -= dt; u.idle += dt; u.hurtT += dt; u.wet = Math.max(0, u.wet - dt); u.slow = Math.max(0, u.slow - dt); u.swCd = Math.max(0, u.swCd - dt);
+  u.fireCd -= dt; u.abCd -= dt; u.supCd -= dt; u.idle += dt; u.hurtT += dt; u.wet = Math.max(0, u.wet - dt); u.slow = Math.max(0, u.slow - dt); u.swCd = Math.max(0, u.swCd - dt); for (let i = 0; i < 3; i++) u.tkCd[i] = Math.max(0, u.tkCd[i] - dt);
   if (u.lvl >= 2 && u.hurtT > 5) u.hp = Math.min(LV.hp(u), u.hp + 2.5 * dt);
   if (u.poison > 0) { u.poison -= dt; if (fx() < 0.25) glowP.emit(u.x + fr(-0.3, 0.3), u.y + fr(0.5, 1.7), u.z + fr(-0.3, 0.3), 0, 0.8, 0, 0x9fdc40, 0.7, 0.25, 0.05, 0, 0); dot(u, 2.6 * dt, u.poisonBy, 'poison'); u.hurtT = 0; }
   if (u.sw > 0) switchStep(u, dt); if (u.q.length) releaseShots(u, dt);
@@ -574,20 +631,20 @@ function updatePlayer(dt) {
   for (let i = 0; i < 4; i++) if (input.pressed('Digit' + (i + 1))) setEl(EL[i]);
   if (input.wheel) { if (u.els.length > 1) setEl(u.els[(u.els.indexOf(u.el) + 1) % u.els.length]); input.wheel = 0; }
   const [wx, wz, fw] = S.freeze > 0 ? [0, 0, 0] : wish();
-  if (S.freeze > 0) { for (const c of ['Space', 'KeyE', 'KeyQ', 'KeyR', 'KeyJ', 'Mouse0']) input.hit.delete(c); }
+  if (S.freeze > 0) { for (const c of ['Space', 'KeyE', 'KeyQ', 'KeyR', 'KeyF', 'KeyH', 'KeyN', 'KeyJ', 'Mouse0']) input.hit.delete(c); }
   if (u.state === 'drop') { const dive = input.held('ShiftLeft') || input.held('ShiftRight') || input.held('Space'); dropStep(u, dt, wx, wz, dive); u.face = u.yaw = C.yaw; return; }
   tickUnit(u, dt); if (!u.alive) return;
   if (!(P.creator && AD.fly) && (input.pressed('KeyC') || input.pressed('ControlLeft'))) u.crouch = !u.crouch; if (u.swim) u.crouch = false;
   if (input.pressed('Space') && !(P.creator && AD.fly)) { u.crouch = false; jump(u); }
   if (input.pressed('KeyR')) goAvatar(u); if (input.pressed('KeyG')) { const p = aimPoint(); mark(p.x, p.y, p.z, P.nick); sendG('pg', { x: r2(p.x), y: r2(p.y), z: r2(p.z) }); }
   S.ads = input.held('Mouse2') || S.adsTouch;
-  const firing = S.freeze <= 0 && (input.held('Mouse0') || input.held('KeyJ')) && u.sw <= 0;
+  const firing = S.freeze <= 0 && (input.held('Mouse0') || input.held('KeyJ')) && u.sw <= 0 && !u.tk;
   const sprint = (input.held('ShiftLeft') || input.held('ShiftRight') || S.sprintOn) && fw > 0 && !firing && !S.ads && !u.crouch;
   const pow = P.creator ? AD : {}, speed = (u.crouch ? tune.crouch : sprint ? tune.sprint : S.ads ? tune.walk : tune.run) * (pow.fast ? 2.4 : 1);
-  if (pow.power) { u.energy = 100; u.abCd = Math.min(u.abCd, 0); u.supCd = Math.min(u.supCd, 0); u.swCd = 0; } if (pow.fly) { u.vy = tune.gravity * dt + (input.held('Space') ? 11 : input.held('KeyC') ? -11 : 0); u.fallTop = u.y; if (input.held('Space')) u.onGround = false; }
+  if (pow.power) { u.energy = 100; u.abCd = Math.min(u.abCd, 0); u.supCd = Math.min(u.supCd, 0); u.swCd = 0; u.tkCd.fill(0); } if (pow.fly) { u.vy = tune.gravity * dt + (input.held('Space') ? 11 : input.held('KeyC') ? -11 : 0); u.fallTop = u.y; if (input.held('Space')) u.onGround = false; }
   moveUnit(u, dt, wx, wz, speed, input.held('Space'));
   if (firing || S.ads) u.face = C.yaw; else if (wx || wz) u.face = angLerp(u.face, Math.atan2(wx, wz), 1 - Math.exp(-14 * dt));
-  u.aimT = firing || S.ads ? 0.6 : Math.max(0, (u.aimT || 0) - dt); if (u.aimT > 0) u.face = C.yaw;
+  u.aimT = firing || S.ads ? 0.6 : Math.max(0, (u.aimT || 0) - dt); if (u.aimT > 0) u.face = C.yaw; if (u.tk) u.face = u.tk.f;
   if (firing && u.fireCd <= 0) {
     const el = u.avatar > 0 ? EL[(S.shot = (S.shot || 0) + 1) % 4] : u.el, d = ELDEF[el], p = aimPoint(), m = muzzle(u, V3()), dir = p.sub(m);
     if (d.grav > 8) { const t = dir.length() / d.spd; dir.y += 0.5 * d.grav * t * t * 0.8; }
@@ -595,13 +652,16 @@ function updatePlayer(dt) {
     else if (!S.dryT || S.t - S.dryT > 0.8) { S.dryT = S.t; toast('Unsur quvvati tugadi, biroz kuting', '#ff9a8a'); }
   }
   if (input.pressed('KeyQ')) superPower(u, aimPoint().sub(muzzle(u, V3())));
-  const box = loot.find((l) => !l.taken && l.kind === 'crate' && l.el && l.el !== u.own && !u.els.includes(l.el) && Math.hypot(l.x - u.x, l.z - u.z) < 3); u.nearBox = box || loot.find((l) => l.taken && l.el && l.el !== u.own && !u.els.includes(l.el) && Math.hypot(l.x - u.x, l.z - u.z) < 3); if (u.nearBox && input.pressed('KeyF')) { steal(u, u.nearBox.el, u.nearBox.who, true); u.nearBox.el = null; }
+  const box = loot.find((l) => !l.taken && l.kind === 'crate' && l.el && l.el !== u.own && !u.els.includes(l.el) && Math.hypot(l.x - u.x, l.z - u.z) < 3); u.nearBox = box || loot.find((l) => l.taken && l.el && l.el !== u.own && !u.els.includes(l.el) && Math.hypot(l.x - u.x, l.z - u.z) < 3); if (u.nearBox && input.pressed('KeyF')) { steal(u, u.nearBox.el, u.nearBox.who, true); u.nearBox.el = null; input.hit.delete('KeyF'); }
+  for (let i = 0; i < 3; i++) if (input.pressed('Key' + TKEY[i]) && !trick(u, i, trickYaw(u)) && !u.tk && u.tkCd[i] > 0) toast(`${TRICKS[u.el + TKEY[i]].n}: ${Math.ceil(u.tkCd[i])} soniya`, '#ddd');
   if (input.pressed('KeyE')) { if (!ability(u, aimPoint()) && u.abCd > 0) toast(`${ABIL[u.el]}: ${Math.ceil(u.abCd)} soniya`, '#ddd'); }
   for (const l of loot) if (!l.taken && (l.x - u.x) ** 2 + (l.z - u.z) ** 2 < 3.2 && Math.abs(l.y - u.y) < 2.5) takeLoot(u, l);
 }
+/** a technique goes where the camera looks, and turns by itself to an enemy who is close to that line */
+function trickYaw(u) { let best = C.yaw, bd = 9; for (const o of targets) { if (o === u || !o.alive || o.state === 'drop' || (u.team && o.team === u.team)) continue; const d = Math.hypot(o.x - u.x, o.z - u.z), a = Math.atan2(o.x - u.x, o.z - u.z); if (d < bd && Math.abs(o.y - u.y) < 3 && Math.abs(angDiff(a, C.yaw)) < 0.6) { bd = d; best = a; } } return best; }
 /** changing element is a short ritual: a hit breaks it, and it can be done again after 30 seconds */
 function setEl(el) {
-  const u = me; if (!u || u.el === el || !u.alive || u.sw > 0) return;
+  const u = me; if (!u || u.el === el || !u.alive || u.sw > 0 || u.tk) return;
   if (u.avatar > 0) return toast('Avatar holatida to‘rttala unsur birga ishlaydi', '#ddd');
   if (!u.els.includes(el)) return toast(`${ELNAME[el]} yopiq: shu unsurli o‘yinchini yenging`, '#ddd');
   if (u.state !== 'ground') return; if (u.swCd > 0) return toast(`Almashtirish: ${Math.ceil(u.swCd)} soniyadan keyin`, '#ddd');
@@ -646,13 +706,15 @@ function updateBot(u, dt) {
   const f = ai.foe && ai.foe.alive ? ai.foe : null; let wx = 0, wz = 0, speed = tune.run * 0.85;
   if (f) {
     const dx = f.x - u.x, dz = f.z - u.z, d = Math.hypot(dx, dz) || 1, nx = dx / d, nz = dz / d; ai.seeT += dt; u.face = angLerp(u.face, Math.atan2(dx, dz), 1 - Math.exp(-9 * dt));
-    const want = u.el === 'earth' ? 22 : 16, rad = d > want + 6 ? 1 : d < want - 6 ? -0.8 : 0; wx = nx * rad - nz * ai.strafe * 0.8; wz = nz * rad + nx * ai.strafe * 0.8; speed = tune.run * 0.7;
+    const close = u.tkCd[0] <= 0 || u.tkCd[2] <= 0; ai.rush = Math.max(0, (ai.rush || 0) - dt); if (!close) ai.rush = 0; else if (!ai.rush && d < 21 && u.hp > 35 && rng() < (S.hard ? 0.01 : 0.006)) ai.rush = 3.5;
+    const want = u.el === 'earth' ? 22 : 16, rad = ai.rush > 0 ? (d > 2.4 ? 1 : 0) : d > want + 6 ? 1 : d < want - 6 ? -0.8 : 0; wx = nx * rad - nz * ai.strafe * 0.8; wz = nz * rad + nx * ai.strafe * 0.8; speed = tune.run * 0.7;
     if (ai.goZone) { const zx = ai.tx - u.x, zz = ai.tz - u.z, zl = Math.hypot(zx, zz) || 1; wx = zx / zl; wz = zz / zl; speed = tune.run; }
-    if (ai.seeT > (S.hard ? 0.45 : 0.9) && u.fireCd <= 0 && S.matchT - (u.landedAt || 0) > 10) {
+    if (ai.seeT > (S.hard ? 0.45 : 0.9) && u.fireCd <= 0 && !u.tk && S.matchT - (u.landedAt || 0) > 10) {
       const d0 = ELDEF[u.el], t = d / d0.spd, m = muzzle(u, V3()), err = tune.botAim * (S.hard ? 0.6 : 1) * (0.6 + d / 60) * d, lead = S.hard ? 0.95 : 0.6;
       const dir = new G.Vector3(f.x + f.vx * t * lead + rr(-err, err) - m.x, f.y + (f.isMon ? f.d.tall * 0.55 : 1.1) + 0.5 * d0.grav * t * t + rr(-err, err) * 0.4 - m.y, f.z + f.vz * t * lead + rr(-err, err) - m.z);
       if (shoot(u, dir, u.el, 1)) u.fireCd = 1 / (d0.rate * (S.hard ? 0.6 : 0.42)) + rng() * 0.3; else u.fireCd = 1;
     }
+    if (!u.tk && ai.seeT > 0.6 && Math.abs(f.y - u.y) < 2.5 && S.matchT - (u.landedAt || 0) > 10) { const y = Math.atan2(dx, dz), p = S.hard ? 0.07 : 0.035; if (d < 3 && rng() < p) trick(u, 0, y); else if (d < 5.2 && rng() < p * 0.6) trick(u, 2, y); else if (d > 4 && d < 8.5 && rng() < p * 0.5) trick(u, 1, y); }
     if (u.abCd <= 0 && d < 28 && ai.seeT > 1.2 && rng() < (S.hard ? 0.04 : 0.02)) { if (u.el !== 'water' || u.hp < 70) ability(u, new G.Vector3(f.x, f.y, f.z)); }
     if (u.lvl >= 3 && u.supCd <= 0 && d < 20 && ai.seeT > 1.5 && rng() < (S.hard ? 0.025 : 0.01)) superPower(u, new G.Vector3(dx, f.y - u.y, dz));
     if (u.onGround && rng() < 0.006) jump(u); else if (!u.onGround && u.vy < 1 && rng() < 0.03) jump(u);
@@ -798,6 +860,7 @@ function updateHud(dt) {
   $('supcd').textContent = me.lvl < 3 ? '3-dar.' : me.supCd > 0 ? Math.ceil(me.supCd) : 'Q'; $('sup').classList.toggle('rdy', me.lvl >= 3 && me.supCd <= 0); $('sup').classList.toggle('lock', me.lvl < 3);
   const nb = me.nearBox && me.nearBox.el; $('pickup').style.display = nb ? 'block' : 'none'; if (nb) $('pickup').innerHTML = `<b>F</b> ${ELNAME[nb]} unsurini olish${me.stolen ? ' (' + ELNAME[me.stolen] + ' o‘rniga)' : ''}`;
   const ab = $('abcd'); ab.textContent = me.abCd > 0 ? Math.ceil(me.abCd) : 'E'; $('abil').classList.toggle('rdy', me.abCd <= 0);
+  document.querySelectorAll('.tkb').forEach((b, i) => { const c = me.tkCd[i]; b.firstChild.textContent = c > 0 ? Math.ceil(c) : TKEY[i]; b.classList.toggle('rdy', c <= 0); b.style.setProperty('--p', c > 0 ? (1 - c / TRICKS[me.el + TKEY[i]].cd) * 100 + '%' : '100%'); });
   const av = $('avbtn'); av.style.setProperty('--p', (me.avatar > 0 ? me.avatar / tune.avatarTime : avPct(me) / 100) * 100 + '%'); av.classList.toggle('rdy', me.avatar <= 0 && avPct(me) >= 100); av.classList.toggle('on', me.avatar > 0); $('avtxt').textContent = me.avatar > 0 ? Math.ceil(me.avatar) + 's' : avPct(me) >= 100 ? 'R' : `${score(me) - me.avFrom}/${me.avNeed - me.avFrom}`;
   $('duelbar').style.display = still() ? 'block' : 'none'; if (still()) $('duelbar').textContent = S.mode === 'duel' ? duelScore() : fieldText(); $('alive').textContent = S.alive; $('kills').textContent = S.kills;
   const spread = (S.ads ? 4 : 10) + Math.hypot(me.vx, me.vz) * 0.9 + (me.onGround ? 0 : 8) + (S.kick || 0) * 300; $('cross').style.setProperty('--g', spread.toFixed(1) + 'px'); $('cross').style.setProperty('--c', hex(ELCOL[me.el]));
@@ -892,7 +955,7 @@ function syncUnits(alpha, dt) {
     if (u.comet) { u.comet.position.set(x, y + 1, z); u.comet.rotation.y = S.t * 3; u.comet.visible = true; }
     if (!u.ch.root.visible) continue;
     u.ch.setLod(!u.isPlayer && dist > 26); if (!u.isPlayer && dist > 90 && ((u.id + S.frame) & 3)) continue; // far bots animate less often
-    u.ch.update(!u.isPlayer && dist > 90 ? dt * 4 : dt, { speed: Math.hypot(u.vx, u.vz), air: !u.onGround && u.state !== 'drop', vy: u.vy, jumps: u.jumps, boost: u.boost || 0, el: u.avatar > 0 ? 'air' : u.el, glide: u.gliding, crouch: u.crouch, swim: u.swim && u.onGround, sw: u.sw, lite: !u.isPlayer && dist > 55, dead: !u.alive, t: S.t + u.id, avatar: u.avatar > 0, cast: u.aimT > 0 ? 0.6 : (!u.human && u.ai.foe && u.ai.seeT > 0.5 ? 0.6 : 0) });
+    u.ch.update(!u.isPlayer && dist > 90 ? dt * 4 : dt, { speed: Math.hypot(u.vx, u.vz), dir: angDiff(u.ch.root.rotation.y, Math.atan2(u.vx, u.vz)), air: !u.onGround && u.state !== 'drop', vy: u.vy, jumps: u.jumps, boost: u.boost || 0, el: u.avatar > 0 ? 'air' : u.el, glide: u.gliding, crouch: u.crouch, swim: u.swim && u.onGround, sw: u.sw, lite: !u.isPlayer && dist > 55, dead: !u.alive, t: S.t + u.id, avatar: u.avatar > 0, cast: u.aimT > 0 ? 0.6 : (!u.human && u.ai.foe && u.ai.seeT > 0.5 ? 0.6 : 0) });
     const show = u.alive && u.state === 'ground' && dist < 20 && !u.swim, hot = show && (u.ch.cast > 0.2 || u.aimT > 0) ? 1 : show ? 0.4 : 0;
     if (show || u.hfx) u.ch.hands.forEach((h, i) => { // the element lives in the hands
       const el = u.avatar > 0 ? EL[i * 2 + ((S.t * 0.8 | 0) & 1)] : u.el; u.hfx = u.hfx || []; let g = u.hfx[i]; if (!g || g.userData.el !== el) { if (g) u.ch.root.remove(g); g = u.hfx[i] = handFx(el); g.userData.k = 0; u.ch.root.add(g); }
@@ -949,6 +1012,7 @@ function glide(u, dt) {
 }
 function follow(u, dt) {
   const n = u.nt; if (!n) return; glide(u, dt); const f = n.fl, was = u.onGround; u.vy = n.vy; if (u.state === 'drop' && !(f & 16)) { u.x = n.x; u.z = n.z; land(u); }
+  if (u.tk) trickStep(u, dt);
   if (u.state === 'drop') { if (fx() < 0.6) glowP.emit(u.x + fr(-1.2, 1.2), u.y + fr(0.5, 3), u.z + fr(-1.2, 1.2), fr(-2, 2), fr(4, 12), fr(-2, 2), ELCOL[u.el], fr(0.8, 1.4), fr(1.6, 2.8), 0.1, 0, 0.5); return; }
   u.onGround = !!(f & 1); u.gliding = !!(f & 2); u.crouch = !!(f & 4); u.swim = !!(f & 8); u.boost = f & 32 ? 0.2 : 0; u.aimT = f & 64 ? 0.6 : 0; u.jumps = u.onGround ? 0 : f & 256 ? 2 : 1; if (!was && u.onGround && nearCam(u.x, u.z, 40)) { snd('step', u.x, u.z, 0.6, 0.8); for (let k = 0; k < 6; k++) SP.emit(KIND.dust, u.x, u.y + 0.08, u.z, fr(-1.8, 1.8), 0.4, fr(-1.8, 1.8), 0xa3916f, 0.7, 0.14, 0.55, 0, 2.6); }
   u.sw = f & 128 ? Math.min(0.95, u.sw + dt / tune.switchTime) : 0; if (u.sw > 0 && fx() < 0.5) FX.spark(u.el, u.x + Math.cos(S.t * 12) * 0.8, u.y + 1 + u.sw, u.z + Math.sin(S.t * 12) * 0.8, 1, 0.5);
@@ -964,6 +1028,7 @@ function heard(from, d) {
   else if (d.k === 'm') { if (own(u, from) && !u.isMon && EL.includes(d.s2) && MOVES[d.s2][d.n]) { const mv = u.ch.play(d.s2, false, d.n | 0); u.ch.cast = 1; if (mv.m.rock) liftRock(u, mv.m.hit); } }
   else if (d.k === 'a') { if (own(u, from)) ability(u, new G.Vector3(n0(d.x), n0(d.y), n0(d.z))); }
   else if (d.k === 'q') { if (own(u, from)) superPower(u, new G.Vector3(n0(d.x), n0(d.y), n0(d.z))); }
+  else if (d.k === 'x') { if (own(u, from) && !u.isMon && u.alive && [0, 1, 2].includes(d.n)) trick(u, d.n, n0(d.f)); }
   else if (d.k === 'j') { if (own(u, from)) { u.sw = 0; jump(u); } }
   else if (d.k === 'd') { const by = byId(d.by); if (u && !u.remote && own(by, from) && (d.el in ELCOL)) { rx++; damageUnit(u, clamp(n0(d.g), 0, 400), by, d.el, !!d.h, true); rx--; } }
   else if (d.k === 'e') { const by = byId(d.by); if (u && !u.remote && own(by, from)) { const o = {}; for (const k of ['burn', 'wet', 'slow', 'poison', 'kx', 'kz', 'up']) if (d[k]) o[k] = clamp(n0(d[k]), -40, 40); rx++; affect(u, by, o); rx--; } }
@@ -1034,8 +1099,8 @@ const releaseNext = new Set();
 function step(dt) {
   if (!ready) return; S.t += dt; emoteKeys();
   if (input.pressed('KeyV')) ui.toggleMic();
-  if (input.pressed('KeyN')) { audio.setMuted(!audio.muted); $('mute').classList.toggle('off', audio.muted); }
-  audio.music(dt, S.scene === 'lobby' || S.scene === 'loading'); if (input.pressed('KeyH')) $('keys').classList.toggle('show'); ambience(dt);
+  if (input.pressed('KeyL')) { audio.setMuted(!audio.muted); $('mute').classList.toggle('off', audio.muted); }
+  audio.music(dt, S.scene === 'lobby' || S.scene === 'loading'); if (input.pressed('KeyK')) $('keys').classList.toggle('show'); ambience(dt);
   if (S.scene === 'lobby') {
     for (let i = 0; i < 4; i++) if (input.pressed('Digit' + (i + 1))) pick(EL[i]);
     if (input.pressed('Enter') && !ui.windowOpen()) playNow();
