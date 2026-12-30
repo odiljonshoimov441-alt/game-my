@@ -16,6 +16,8 @@ const isUid = (s) => typeof s === 'string' && /^[A-Z0-9]{8}$/.test(s), isKey = (
 const hash = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('elements:' + s))), (b) => b.toString(16).padStart(2, '0')).join('');
 // The creator's code itself is written nowhere: only this fingerprint, from which the code cannot be worked out. 16 random signs.
 const CREATOR = 'ed19b356d35a623c284ad1db7be303152616e82a2ff9e857e4dba6f87c54a8e3', CREATOR_NICK = 'shoimovvv';
+// The second creator's code: the same tools under the nickname below, but not the copying of all players (owner).
+const CREATOR_NICK2 = 'anvar', CREATOR2 = 'ded5131b8212da0fdf6710b9638a80c53c9c01ff91b61592b97d6d3d5fca61df';
 const CAPS = { br: 8, big: 8, fast: 8, team: 8, wave: 4, duel: 2, test: 8, testduel: 2 }; // players in one online match; test, testduel: the small test version, which meets only itself
 const PARK = 12; // players in one park; when it is full the next one opens
 const WAIT = 60000; // how long the first player waits; after that computer fighters take the empty places
@@ -137,7 +139,7 @@ export class Hub extends DurableObject {
   // ---- creators: maps for everyone and the rules of the game
   isCreator(uid) { return !!this.one('SELECT uid FROM creators WHERE uid = ?', uid); }
   async allowed(uid, key) { return (await this.owns(uid, key)) && this.isCreator(uid); }
-  async creator(uid, key, code, nick) { if (!isUid(uid) || typeof code !== 'string' || code.length > 40 || (await hash(code)) !== CREATOR) return { err: 'kod' }; if (String(nick).toLowerCase() !== CREATOR_NICK) return { err: 'nik' }; if (!(await this.claim(uid, key))) return { err: 'kalit' }; this.sql.exec('INSERT OR IGNORE INTO creators VALUES (?)', uid); return { ok: 1 }; }
+  async creator(uid, key, code, nick) { if (!isUid(uid) || typeof code !== 'string' || code.length > 40 ) return { err: 'kod' }; const h = await hash(code), extra = !!CREATOR2 && h === CREATOR2; if (h !== CREATOR && !extra) return { err: 'kod' }; nick = String(nick || '').trim().slice(0, 16); if (nick.toLowerCase() !== (extra ? CREATOR_NICK2 : CREATOR_NICK)) return { err: 'nik' }; if (!(await this.claim(uid, key))) return { err: 'kalit' }; if (extra && this.nickOf(nickKey(nick)) !== uid) { this.sql.exec('DELETE FROM nicks WHERE k = ?', nickKey(nick)); this.takeNick(uid, nick); } /* another player who has the name is asked for a new one at the next save */ this.sql.exec('INSERT OR IGNORE INTO creators VALUES (?)', uid); return { ok: 1 }; }
   rules() { const r = this.one("SELECT v FROM kv WHERE k = 'rules'"); return r ? JSON.parse(r.v) : {}; }
   // ---- the look: words and backgrounds of the entry screen and the menu
   config() { const r = this.one("SELECT v FROM kv WHERE k = 'look'"); return { rules: this.rules(), look: r ? JSON.parse(r.v) : {} }; }

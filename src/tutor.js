@@ -5,7 +5,7 @@ export const LESSONS = [
   { id: 'jump', t: 'Yugurish va sakrash', d: '<b>Shift</b> bosib yuguring, <b>Space</b> bilan 2 marta sakrang', m: '<b>SAKRA</b> tugmasini 2 marta bosing', need: 2 },
   { id: 'hit', el: 'fire', t: 'Olov: otish', d: 'Nishonga qarab <b>chap tugmani</b> bosib turing', m: 'Nishonga qarab <b>OTISH</b> ni bosib turing', need: 5 },
   { id: 'E', el: 'fire', t: 'Olov: birinchi kuch', d: '<b>E</b> bosing: yerda olov maydoni yonadi', m: '<b>KUCH</b> ni bosing: yerda olov maydoni yonadi' },
-  { id: 'aim', el: 'water', t: 'Suv: nishonga olish', d: '<b>O‘ng tugmani</b> bosib turib oting. O‘q aniqroq uchadi', m: '<b>NISHON</b> ni bosib, keyin oting. O‘q aniqroq uchadi', need: 5 },
+  { id: 'aim', el: 'water', t: 'Suv: ushlab surish', d: '<b>O‘ng tugmani</b> bosib turing, suvni sichqoncha bilan u yoqdan bu yoqqa surib nishonga uring. Qo‘yib yuborsangiz, otiladi', m: '<b>USHLASH</b> ni bosib turing, barmoqni surib suvni nishonga uring. Qo‘yib yuborsangiz, otiladi', need: 2 },
   { id: 'Q', el: 'water', t: 'Suv: ikkinchi kuch', d: '<b>Q</b> bosing: katta to‘lqin. Oddiy jangda u 3-darajada ochiladi', m: '<b>KUCH 2</b> ni bosing: katta to‘lqin. Oddiy jangda u 3-darajada ochiladi' },
   { id: 'F', el: 'earth', t: 'Yer: yaqin zarba', d: 'Nishonga yaqin borib <b>F</b> bosing', m: 'Nishonga yaqin borib <b>ZARBA</b> ni bosing' },
   { id: 'N', el: 'earth', t: 'Yer: zilzila', d: '<b>N</b> bosing: atrofdagi hamma raqibga tegadi', m: '<b>PORTLA</b> ni bosing: atrofdagi hamma raqibga tegadi' },

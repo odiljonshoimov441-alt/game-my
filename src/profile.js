@@ -7,7 +7,7 @@ const rnd = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (v) => 
 export const cleanName = (s) => String(s ?? '').replace(/[<>&"'`\\\u0000-\u001f]/g, '').trim().slice(0, 16);
 export const cleanText = (s) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200);
 export const cleanCode = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
-export const DEF = { sens: 1, ads: 1, fov: 70, invert: false, vol: 0.7, music: 0.6, voice: 1, quality: 'auto', shake: 1, showFps: false, nums: true, auto: true, ranked: true, fp: false };
+export const DEF = { sens: 1, fov: 70, invert: false, vol: 0.7, music: 0.6, voice: 1, quality: 'auto', shake: 1, showFps: false, nums: true, auto: true, ranked: true, fp: false };
 export const cleanKey = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
 const LOG = 50, cleanLog = (l) => (Array.isArray(l) ? l : []).filter((g) => g && Number.isSafeInteger(g.at)).map((g) => { const o = { at: g.at, m: String(g.m || ''), n: cleanName2(g.n), w: g.w ? 1 : 0 }; for (const k of ['k', 'b', 'p', 't', 's', 'x', 'v']) o[k] = Math.max(0, +g[k] || 0); return o; });
 const cleanName2 = (s) => String(s ?? '').replace(/[<>&"`\\\u0000-\u001f]/g, '').trim().slice(0, 28);

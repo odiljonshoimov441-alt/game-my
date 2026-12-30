@@ -62,12 +62,15 @@ export async function moveAll(text, say) {
 export const showKey = (k) => k.replace(/(.{4})(?=.)/g, '$1-');
 
 // ------------------------------------------------ creators
-export const CREATOR_NICK = 'shoimovvv'; const CREATOR = 'ed19b356d35a623c284ad1db7be303152616e82a2ff9e857e4dba6f87c54a8e3';
+export const CREATOR_NICK = 'shoimovvv'; const CREATOR = 'ed19b356d35a623c284ad1db7be303152616e82a2ff9e857e4dba6f87c54a8e3', CREATOR2 = 'ded5131b8212da0fdf6710b9638a80c53c9c01ff91b61592b97d6d3d5fca61df'; // each code belongs to one nickname
+export const CREATOR_NICK2 = 'anvar';
 export const cleanCreator = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 /** does this text look like the creator's code? Only its fingerprint is known here. */
-export async function isCreatorCode(text) { const c = cleanCreator(text); if (c.length !== 16 || !window.crypto || !crypto.subtle) return false; const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('elements:' + c)); return Array.from(new Uint8Array(b), (v) => v.toString(16).padStart(2, '0')).join('') === CREATOR; }
+export const isCreatorCode = async (text) => (await codeKind(text)) > 0;
+/** 1: the owner's code, 2: the second creator's code, 0: neither */
+export async function codeKind(text) { const c = cleanCreator(text); if (c.length !== 16 || !window.crypto || !crypto.subtle) return 0; const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('elements:' + c)), h = Array.from(new Uint8Array(b), (v) => v.toString(16).padStart(2, '0')).join(''); return h === CREATOR ? 1 : h === CREATOR2 ? 2 : 0; }
 /** tells the server that this player is the creator; without a server the tools still work on this computer */
-export async function enlist(code, nick) { const c = cleanCreator(code); if (nick.toLowerCase() !== CREATOR_NICK) return WHY.nik; if (!(await isCreatorCode(c))) return WHY.kod; P.creator = true; P.ccode = c; save(); if (await find()) { const r = await api('/api/creator', { uid: P.code, key: P.key, code: c, nick }); if (r.err && r.err !== 'aloqa') return why(r.err); } return ''; }
+export async function enlist(code, nick) { const c = cleanCreator(code), kind = await codeKind(c), was = P.creator; if (!kind) return WHY.kod; if (nick.toLowerCase() !== (kind === 1 ? CREATOR_NICK : CREATOR_NICK2)) return WHY.nik; P.creator = true; P.ccode = c; save(); if (await find()) { const r = await api('/api/creator', { uid: P.code, key: P.key, code: c, nick }); if (r.err && r.err !== 'aloqa') { if (kind === 2) { P.creator = was; save(); } return why(r.err); } } return ''; }
 const mineToo = (o) => ({ uid: P.code, key: P.key, ...o }), ask = async (path, o) => { const r = await api(path, mineToo(o)); return r.err ? { err: why(r.err) } : r; };
 export const listMaps = async () => { const [r] = await Promise.all([ask('/api/maps', {}), syncDrafts()]); return r; }, getMap = (id) => ask('/api/map', { id }), saveMap = (map, pub) => ask('/api/mapsave', { map, pub }), delMap = (id) => ask('/api/mapdel', { id });
 export const savePic = (data) => ask('/api/picsave', { data });

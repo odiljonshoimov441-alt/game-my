@@ -1,6 +1,6 @@
 // Elements: Battle - windows for creators and for the maps they made: the maps list, the creator's section, the powers in a match.
 import * as ui from './ui.js';
-import { A, find, listMaps, getMap, delMap, saveRules, enlist, isCreatorCode, CREATOR_NICK } from './account.js';
+import { A, find, listMaps, getMap, delMap, saveRules, enlist, codeKind, CREATOR_NICK, CREATOR_NICK2 } from './account.js';
 import { RULE, RULES, baseRule, cleanMap, drafts, dropDraft, freshMap } from './maps.js';
 import { P, save, cleanName } from './profile.js';
 import * as net from './net.js';
@@ -9,12 +9,12 @@ const { el, btn, field, note, show, addWin } = ui; let api = {};
 const about = (m) => `${RULE[m.rule] || ''}${m.n !== undefined ? ` · ${m.n} narsa` : ''}`;
 /** a: { edit(map), choose(map) } */
 export function initCreator(a) {
-  api = a; addWin('maps', mapsWin); addWin('creator', creatorWin); addWin('look', lookWin); addWin('cnick', nickWin); ui.onCode(async (text) => { if (!(await isCreatorCode(text))) return false; code = text; show('cnick'); return true; });
+  api = a; addWin('maps', mapsWin); addWin('creator', creatorWin); addWin('look', lookWin); addWin('cnick', nickWin); ui.onCode(async (text) => { kind = await codeKind(text); if (!kind) return false; code = text; show('cnick'); return true; });
   const b = btn('Yaratuvchi', () => show('creator'), 'gold'); b.id = 'creatorbtn'; document.getElementById('topbar').prepend(b);
 }
-let code = '';
+let code = '', kind = 1;
 function nickWin(b) {
-  const i = field(P.nick, 16, 'Nikingiz'), go = async () => { const n = cleanName(i.value); if (n.toLowerCase() !== CREATOR_NICK) return note('Bu nik yaratuvchiniki emas. Nikni tekshirib, qayta yozing', [], 5); const e = await enlist(code, n); if (e) return note(e, [], 6); P.nick = n; save(); net.refresh(); ui.draw(); show('creator'); };
+  const i = field(P.nick, 16, 'Nikingiz'), go = async () => { const n = cleanName(i.value); if (n.toLowerCase() !== (kind === 2 ? CREATOR_NICK2 : CREATOR_NICK)) return note('Bu nik yaratuvchiniki emas. Nikni tekshirib, qayta yozing', [], 5); const e = await enlist(code, n); if (e) return note(e, [], 6); P.nick = n; save(); net.refresh(); ui.draw(); show('creator'); };
   i.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); b.append(el('h3', '', 'Kod to‘g‘ri'), el('p', 'hintp', 'Endi yaratuvchi nikini yozing.'), i, btn('Davom etish', go, 'gold big')); setTimeout(() => i.focus(), 50);
 }
 function mapRow(m, buttons) { const r = el('div', 'fr on map'), t = el('div', 'fn'); t.append(el('b', '', m.name), el('small', '', about(m))); r.append(t, ...buttons); return r; }
